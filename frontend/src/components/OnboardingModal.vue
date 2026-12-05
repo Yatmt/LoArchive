@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { NModal, NButton } from "naive-ui";
 import { ref } from "vue";
 
 import AppLogo from "@/components/AppLogo.vue";
@@ -21,7 +20,7 @@ const steps: StepContent[] = [
     items: [
       { icon: "favorite", heading: "Lofter 内容爬取", text: "保存喜欢、推荐、Tag 内容，支持图片和文章批量下载" },
       { icon: "auto_stories", heading: "AO3 文章下载", text: "下载 AO3 作品、系列、作者全部文章，支持导出 PDF / EPUB" },
-      { icon: "bookmark", heading: "PDF 导出", text: "将下载的内容转换为精美排版的 PDF 文件" },
+      { icon: "bookmark", heading: "PDF 导出", text: "将下载的内容转换为清晰排版的 PDF 文件" },
     ],
   },
   {
@@ -35,12 +34,16 @@ const steps: StepContent[] = [
   {
     title: "开始使用",
     items: [
-      { icon: "looks_one", heading: "选择功能", text: "从左侧菜单选择需要的功能模块" },
-      { icon: "looks_two", heading: "填写链接", text: "粘贴要爬取的页面链接，可选择保存格式" },
+      { icon: "looks_one", heading: "选择功能", text: "从左侧导航选择需要的功能模块" },
+      { icon: "looks_two", heading: "填写链接", text: "粘贴要爬取的页面链接，按需选择保存格式" },
       { icon: "rocket_launch", heading: "开始爬取", text: "点击开始按钮，进度与日志会显示在底部任务坞" },
     ],
   },
 ];
+
+function prev() {
+  if (step.value > 1) step.value -= 1;
+}
 
 function next() {
   if (step.value < TOTAL_STEPS) {
@@ -54,156 +57,128 @@ function finish() {
   localStorage.setItem("loarchive_onboarding_done", "1");
   emit("done");
 }
-
-function skip() {
-  finish();
-}
 </script>
 
 <template>
-  <NModal :show="props.show" :mask-closable="false" :close-on-esc="false" transform-origin="center">
-    <div class="onboarding" role="dialog" aria-label="新手引导">
-      <div class="onb-hero">
-        <span class="onb-logo">
-          <AppLogo :size="30" />
-        </span>
-        <h2>欢迎使用 LoArchive</h2>
-        <p>Lofter &amp; AO3 内容存档工具</p>
-      </div>
-
-      <div class="onb-body">
-        <h3 class="onb-step-title">
-          <span class="onb-step-num">{{ step }}</span>
-          {{ steps[step - 1]!.title }}
-        </h3>
-        <ul class="onb-list">
-          <li v-for="item in steps[step - 1]!.items" :key="item.heading">
-            <span class="mi onb-item-icon" aria-hidden="true">{{ item.icon }}</span>
-            <div>
-              <h4>{{ item.heading }}</h4>
-              <p>{{ item.text }}</p>
-            </div>
-          </li>
-        </ul>
-      </div>
-
-      <div class="onb-footer">
-        <div class="onb-dots" aria-hidden="true">
-          <span v-for="i in TOTAL_STEPS" :key="i" class="onb-dot" :class="{ active: step === i }"></span>
-        </div>
-        <div class="onb-actions">
-          <NButton quaternary @click="skip">跳过</NButton>
-          <NButton type="primary" @click="next">
-            {{ step < TOTAL_STEPS ? "下一步" : "开始使用" }}
-          </NButton>
-        </div>
+  <m3e-dialog :open="props.show" disable-close class="onboarding-dialog">
+    <div slot="header" class="onb-header">
+      <span class="onb-logo" aria-hidden="true">
+        <AppLogo :size="26" />
+      </span>
+      <div>
+        <div class="onb-title">欢迎使用 LoArchive</div>
+        <div class="onb-sub">Lofter &amp; AO3 内容存档工具</div>
       </div>
     </div>
-  </NModal>
+
+    <div class="onb-body">
+      <div class="onb-step-heading">
+        <span class="onb-step-pill">步骤 {{ step }} / {{ TOTAL_STEPS }}</span>
+        <span class="onb-step-name">{{ steps[step - 1]!.title }}</span>
+      </div>
+
+      <m3e-list class="onb-list">
+        <m3e-list-item v-for="item in steps[step - 1]!.items" :key="item.heading">
+          <m3e-icon slot="leading" :name="item.icon" filled class="onb-item-icon"></m3e-icon>
+          <span>{{ item.heading }}</span>
+          <span slot="supporting-text">{{ item.text }}</span>
+        </m3e-list-item>
+      </m3e-list>
+    </div>
+
+    <div slot="actions" class="onb-footer">
+      <div class="onb-dots" aria-hidden="true">
+        <span v-for="i in TOTAL_STEPS" :key="i" class="onb-dot" :class="{ active: step === i }"></span>
+      </div>
+      <div class="onb-actions">
+        <m3e-button variant="text" @click="finish">跳过</m3e-button>
+        <m3e-button v-if="step > 1" variant="outlined" @click="prev">上一步</m3e-button>
+        <m3e-button variant="filled" @click="next">
+          {{ step < TOTAL_STEPS ? "下一步" : "开始使用" }}
+        </m3e-button>
+      </div>
+    </div>
+  </m3e-dialog>
 </template>
 
 <style scoped>
-.onboarding {
-  width: min(520px, calc(100vw - 48px));
-  background: var(--la-surface);
-  border: 1px solid var(--la-border);
-  border-radius: var(--la-radius);
-  box-shadow: var(--la-shadow);
-  overflow: hidden;
+.onboarding-dialog {
+  --m3e-dialog-max-width: 540px;
 }
 
-.onb-hero {
-  background: var(--la-primary);
-  color: var(--la-primary-text);
-  padding: 28px 32px;
-}
-
-.onb-logo {
-  width: 52px;
-  height: 52px;
-  border-radius: var(--la-radius);
-  background: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 10px;
-}
-
-.onb-hero h2 {
-  margin: 0;
-  font-size: 20px;
-}
-
-.onb-hero p {
-  margin: 4px 0 0;
-  opacity: 0.85;
-  font-size: 13px;
-}
-
-.onb-body {
-  padding: 22px 32px;
-  min-height: 240px;
-}
-
-.onb-step-title {
+.onb-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 15px;
-  margin: 0 0 16px;
-}
-
-.onb-step-num {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--la-primary);
-  color: var(--la-primary-text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.onb-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
   gap: 14px;
 }
 
-.onb-list li {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
+.onb-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--md-sys-shape-corner-large, 16px);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.onb-item-icon {
-  color: var(--la-primary);
-  font-size: 22px;
+.onb-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface);
+}
+
+.onb-sub {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--md-sys-color-on-surface-variant);
   margin-top: 2px;
 }
 
-.onb-list h4 {
-  margin: 0;
-  font-size: 14px;
+.onb-body {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.onb-list p {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--la-text-muted);
+.onb-step-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.onb-step-pill {
+  padding: 3px 10px;
+  border-radius: var(--md-sys-shape-corner-full, 999px);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.onb-step-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.onb-list {
+  --m3e-list-container-color: transparent;
+}
+
+.onb-item-icon {
+  color: var(--md-sys-color-primary);
 }
 
 .onb-footer {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 32px 20px;
+  gap: 12px;
 }
 
 .onb-dots {
@@ -214,13 +189,14 @@ function skip() {
 .onb-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: var(--la-track);
-  transition: background 0.2s ease;
+  border-radius: var(--md-sys-shape-corner-full, 999px);
+  background: var(--md-sys-color-outline-variant);
+  transition: width 0.25s ease, background 0.25s ease;
 }
 
 .onb-dot.active {
-  background: var(--la-primary);
+  width: 24px;
+  background: var(--md-sys-color-primary);
 }
 
 .onb-actions {

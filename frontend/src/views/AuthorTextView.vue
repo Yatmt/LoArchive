@@ -1,21 +1,15 @@
 <script setup lang="ts">
-import { NAlert, NButton, NInput } from "naive-ui";
-import { computed, ref } from "vue";
+import { ref } from "vue";
 
+import AuthHintCallout from "@/components/AuthHintCallout.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import { notifyError, notifySuccess } from "@/services/feedback";
-import { useSettingsStore } from "@/stores/settings";
 import { useTaskStore } from "@/stores/task";
-import { useUiStore } from "@/stores/ui";
 
 const task = useTaskStore();
-const settings = useSettingsStore();
-const ui = useUiStore();
 
 const authorUrl = ref("");
 const starting = ref(false);
-
-const showAuthHint = computed(() => !settings.config.has_auth);
 
 async function start() {
   if (!authorUrl.value.trim()) {
@@ -38,26 +32,33 @@ async function start() {
   <div class="panel-stack">
     <PageHeader icon="edit_note" title="作者文章" subtitle="下载指定作者的全部文章" />
 
-    <NAlert v-if="showAuthHint" type="warning" :show-icon="true" closable>
-      使用 Lofter 功能前需要先配置登录授权码。
-      <NButton text type="primary" size="small" @click="ui.switchView('settings')">前往设置</NButton>
-    </NAlert>
+    <AuthHintCallout />
 
-    <div class="la-card">
-      <div class="form-row">
-        <label for="author-txt-url">作者主页链接</label>
-        <NInput
-          id="author-txt-url"
-          v-model:value="authorUrl"
-          placeholder="https://用户名.lofter.com/"
-          :disabled="starting"
-        />
+    <m3e-card variant="outlined" class="m3e-section-card">
+      <div class="card-body">
+        <m3e-form-field variant="outlined" class="full-width">
+          <label slot="label" for="author-txt-url">作者主页链接</label>
+          <m3e-icon slot="prefix" name="person"></m3e-icon>
+          <input
+            id="author-txt-url"
+            v-model="authorUrl"
+            type="url"
+            placeholder="https://用户名.lofter.com/"
+            :disabled="starting"
+          />
+        </m3e-form-field>
+
+        <m3e-button
+          variant="filled"
+          size="large"
+          class="submit-action"
+          :disabled="starting || task.running || undefined"
+          @click="start"
+        >
+          <m3e-icon slot="icon" name="rocket_launch"></m3e-icon>
+          {{ starting ? "正在启动..." : task.running ? "已有任务运行中" : "开始爬取" }}
+        </m3e-button>
       </div>
-
-      <NButton type="primary" size="large" block :loading="starting" @click="start">
-        <template #icon><span class="mi" aria-hidden="true">rocket_launch</span></template>
-        开始爬取
-      </NButton>
-    </div>
+    </m3e-card>
   </div>
 </template>

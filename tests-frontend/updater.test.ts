@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { compareVersions } from "@/services/updater";
+import { checkForUpdates, compareVersions } from "@/services/updater";
+import { showUpdateDialog } from "@/services/feedback";
+
+vi.mock("@/api", () => ({
+  getVersion: vi.fn().mockResolvedValue({ version: "2.1.0" }),
+}));
+
+vi.mock("@/services/feedback", () => ({
+  notifySuccess: vi.fn(),
+  notifyError: vi.fn(),
+  showUpdateDialog: vi.fn(),
+}));
 
 describe("compareVersions", () => {
   it("主版本号比较", () => {
@@ -26,5 +37,34 @@ describe("compareVersions", () => {
   it("段数不同时按缺失段补零", () => {
     expect(compareVersions("1.2", "1.2.0")).toBe(0);
     expect(compareVersions("1.3", "1.2.9")).toBe(1);
+  });
+});
+
+describe("checkForUpdates", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it("自动检查跳过已忽略版本，手动检查仍显示更新提示", async () => {
+    localStorage.setItem("loarchive_update_skip", "2.2.0");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          tag_name: "v2.2.0",
+          html_url: "https://github.com/Yatmt/LoArchive/releases/tag/v2.2.0",
+        }),
+      }),
+    );
+
+    await checkForUpdates(false);
+    expect(showUpdateDialog).not.toHaveBeenCalled();
+
+    await checkForUpdates(true);
+    expect(showUpdateDialog).toHaveBeenCalledWith(
+      expect.objectContaining({ latest: "2.2.0", current: "2.1.0" }),
+    );
   });
 });

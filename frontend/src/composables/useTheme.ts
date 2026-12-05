@@ -1,36 +1,38 @@
 import { computed, ref, watchEffect } from "vue";
 
-import { buildNaiveOverrides, CSS_VAR_MAPPING, THEMES, ThemeName } from "@/themes";
+import { M3E_THEMES, type ThemeName } from "@/themes";
 
 const STORAGE_KEY = "loarchive_theme";
 
-const current = ref<ThemeName>(loadInitial());
-
 function loadInitial(): ThemeName {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved === "light" || saved === "dark" || saved === "bw") return saved;
-  // 兼容旧版后端 dark_mode 偏好
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === "light" || saved === "dark" || saved === "bw") return saved;
+  } catch {
+    // 隐私模式等场景下忽略存储错误
+  }
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+const current = ref<ThemeName>(loadInitial());
+
 function setTheme(theme: ThemeName) {
   current.value = theme;
-  localStorage.setItem(STORAGE_KEY, theme);
+  try {
+    localStorage.setItem(STORAGE_KEY, theme);
+  } catch {
+    // 忽略存储异常
+  }
 }
 
-/** 把当前主题的令牌写入 :root CSS 变量 */
 watchEffect(() => {
-  const tokens = THEMES[current.value];
   const root = document.documentElement;
   root.dataset.theme = current.value;
-  for (const [cssVar, tokenKey] of Object.entries(CSS_VAR_MAPPING)) {
-    root.style.setProperty(cssVar, tokens[tokenKey]);
-  }
+  root.style.colorScheme = current.value === "dark" ? "dark" : "light";
 });
 
 export function useTheme() {
   const themeName = computed(() => current.value);
-  const tokens = computed(() => THEMES[current.value]);
-  const naive = computed(() => buildNaiveOverrides(THEMES[current.value]));
-  return { themeName, tokens, naive, setTheme };
+  const m3eTheme = computed(() => M3E_THEMES[current.value]);
+  return { themeName, m3eTheme, setTheme };
 }

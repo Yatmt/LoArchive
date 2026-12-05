@@ -13,6 +13,7 @@ const settings = useSettingsStore();
 interface NavItem {
   view: ViewName;
   label: string;
+  shortLabel: string;
   icon: string;
 }
 
@@ -25,33 +26,36 @@ const sections: NavSection[] = [
   {
     title: "Lofter",
     items: [
-      { view: "lst", label: "喜欢 / 推荐 / Tag", icon: "favorite" },
-      { view: "author-img", label: "作者图片", icon: "image" },
-      { view: "author-txt", label: "作者文章", icon: "edit_note" },
-      { view: "single", label: "单篇保存", icon: "attach_file" },
+      { view: "lst", label: "喜欢 / 推荐 / Tag", shortLabel: "收藏", icon: "favorite" },
+      { view: "author-img", label: "作者图片", shortLabel: "图片", icon: "image" },
+      { view: "author-txt", label: "作者文章", shortLabel: "文章", icon: "edit_note" },
+      { view: "single", label: "单篇保存", shortLabel: "单篇", icon: "attach_file" },
     ],
   },
   {
     title: "AO3",
-    items: [{ view: "ao3", label: "AO3 文章", icon: "auto_stories" }],
+    items: [{ view: "ao3", label: "AO3 文章", shortLabel: "AO3", icon: "auto_stories" }],
   },
   {
     title: "系统",
     items: [
-      { view: "history", label: "下载历史", icon: "content_paste" },
-      { view: "settings", label: "设置", icon: "settings" },
+      { view: "history", label: "下载历史", shortLabel: "历史", icon: "history" },
+      { view: "settings", label: "设置", shortLabel: "设置", icon: "settings" },
     ],
   },
 ];
+
+const allItems = sections.flatMap((section) => section.items);
 
 const statusText = computed(() => (task.running ? "运行中" : "就绪"));
 const authText = computed(() => (settings.config.has_auth ? "已配置" : "未配置"));
 </script>
 
 <template>
-  <aside class="sidebar">
+  <!-- 宽屏导航抽屉（MD3E Navigation Menu） -->
+  <aside class="sidebar-desktop" aria-label="功能导航">
     <div class="brand">
-      <div class="brand-icon">
+      <div class="brand-icon" aria-hidden="true">
         <AppLogo :size="24" />
       </div>
       <div class="brand-text">
@@ -60,52 +64,77 @@ const authText = computed(() => (settings.config.has_auth ? "已配置" : "未�
       </div>
     </div>
 
-    <nav class="nav" aria-label="功能导航">
-      <template v-for="section in sections" :key="section.title">
-        <div class="nav-section-title">{{ section.title }}</div>
-        <button
-          v-for="item in section.items"
-          :key="item.view"
-          type="button"
-          class="nav-item"
-          :class="{ active: ui.currentView === item.view }"
-          :aria-current="ui.currentView === item.view ? 'page' : undefined"
-          @click="ui.switchView(item.view)"
-        >
-          <span class="mi nav-icon" aria-hidden="true">{{ item.icon }}</span>
-          <span class="nav-label">{{ item.label }}</span>
-        </button>
-      </template>
-    </nav>
+    <div class="nav-scroll">
+      <m3e-nav-menu class="nav-menu">
+        <m3e-nav-menu-item-group v-for="section in sections" :key="section.title">
+          <span slot="label">{{ section.title }}</span>
+          <m3e-nav-menu-item
+            v-for="item in section.items"
+            :key="item.view"
+            :selected="ui.currentView === item.view"
+            @click="ui.switchView(item.view)"
+          >
+            <m3e-icon slot="icon" :name="item.icon"></m3e-icon>
+            <m3e-icon slot="selected-icon" :name="item.icon" filled></m3e-icon>
+            <span slot="label">{{ item.label }}</span>
+          </m3e-nav-menu-item>
+        </m3e-nav-menu-item-group>
+      </m3e-nav-menu>
+    </div>
 
     <div class="sidebar-footer">
-      <div class="status-card">
-        <div class="status-row">
-          <span>运行状态</span>
-          <span class="status-value">
-            <span class="status-dot" :class="{ running: task.running }" aria-hidden="true"></span>
-            {{ statusText }}
-          </span>
+      <m3e-card variant="filled" class="status-card">
+        <div class="status-inner">
+          <div class="status-row">
+            <span>运行状态</span>
+            <span class="status-value">
+              <span class="status-dot" :class="{ running: task.running }" aria-hidden="true"></span>
+              {{ statusText }}
+            </span>
+          </div>
+          <div class="status-row">
+            <span>登录状态</span>
+            <span class="status-value" :class="{ configured: settings.config.has_auth }">
+              {{ authText }}
+            </span>
+          </div>
         </div>
-        <div class="status-row">
-          <span>登录状态</span>
-          <span class="status-value">{{ authText }}</span>
-        </div>
+      </m3e-card>
+    </div>
+  </aside>
+
+  <!-- 窄屏导航栏（MD3E Navigation Rail） -->
+  <aside class="sidebar-compact" aria-label="功能导航">
+    <div class="compact-brand" title="LoArchive">
+      <div class="brand-icon compact" aria-hidden="true">
+        <AppLogo :size="20" />
       </div>
     </div>
+    <m3e-nav-rail mode="compact" class="compact-rail">
+      <m3e-nav-item
+        v-for="item in allItems"
+        :key="item.view"
+        :selected="ui.currentView === item.view"
+        @click="ui.switchView(item.view)"
+      >
+        <m3e-icon slot="icon" :name="item.icon"></m3e-icon>
+        <m3e-icon slot="selected-icon" :name="item.icon" filled></m3e-icon>
+        {{ item.shortLabel }}
+      </m3e-nav-item>
+    </m3e-nav-rail>
   </aside>
 </template>
 
 <style scoped>
-.sidebar {
-  width: 232px;
+.sidebar-desktop {
+  width: 260px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: var(--la-chrome);
-  border-right: 1px solid var(--la-border);
-  padding: 18px 12px 14px;
-  gap: 16px;
+  background: var(--md-sys-color-surface-container-low);
+  border-right: 1px solid var(--md-sys-color-outline-variant);
+  padding: 20px 12px 16px;
+  gap: 14px;
   min-height: 0;
 }
 
@@ -113,94 +142,68 @@ const authText = computed(() => (settings.config.has_auth ? "已配置" : "未�
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 2px 8px;
+  padding: 2px 10px 6px;
 }
 
 .brand-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: var(--la-radius);
-  background: linear-gradient(135deg, var(--la-primary) 0%, color-mix(in srgb, var(--la-primary) 78%, #000) 100%);
-  color: #ffffff;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--md-sys-shape-corner-large, 16px);
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--la-shadow);
+  flex-shrink: 0;
+}
+
+.brand-icon.compact {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--md-sys-shape-corner-medium, 12px);
 }
 
 .brand-text h1 {
   margin: 0;
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--md-sys-color-on-surface);
 }
 
 .brand-text p {
   margin: 2px 0 0;
   font-size: 12px;
-  color: var(--la-text-muted);
+  color: var(--md-sys-color-on-surface-variant);
 }
 
-.nav {
+.nav-scroll {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   overflow-y: auto;
   min-height: 0;
 }
 
-.nav-section-title {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--la-text-muted);
-  padding: 12px 10px 4px;
-}
-
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border: none;
-  border-radius: var(--la-radius-small);
-  background: transparent;
-  color: var(--la-text-secondary);
-  font: inherit;
-  font-size: 13.5px;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.nav-item:hover {
-  background: var(--la-surface-hover);
-  color: var(--la-text);
-}
-
-.nav-item.active {
-  background: var(--la-primary);
-  color: var(--la-primary-text);
-  font-weight: 500;
-}
-
-.nav-icon {
-  font-size: 19px;
+.nav-menu {
+  width: 100%;
 }
 
 .sidebar-footer {
   flex-shrink: 0;
+  padding: 0 4px;
 }
 
 .status-card {
-  border: 1px solid var(--la-border);
-  border-radius: var(--la-radius-small);
-  padding: 10px 12px;
+  display: block;
+  width: 100%;
+  --m3e-card-shape: var(--md-sys-shape-corner-large, 16px);
+}
+
+.status-inner {
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   font-size: 12.5px;
 }
 
@@ -208,51 +211,68 @@ const authText = computed(() => (settings.config.has_auth ? "已配置" : "未�
   display: flex;
   justify-content: space-between;
   align-items: center;
-  color: var(--la-text-muted);
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 .status-value {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--la-text-secondary);
-  font-weight: 500;
+  color: var(--md-sys-color-on-surface);
+  font-weight: 600;
+}
+
+.status-value.configured {
+  color: var(--md-sys-color-primary);
 }
 
 .status-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--la-text-muted);
+  background: var(--md-sys-color-outline);
 }
 
 .status-dot.running {
-  background: var(--la-success);
+  background: var(--md-sys-color-primary);
   animation: pulse 1.6s ease-in-out infinite;
 }
 
 @keyframes pulse {
   50% {
-    opacity: 0.45;
+    opacity: 0.4;
   }
 }
 
-@media (max-width: 900px) {
-  .sidebar {
-    width: 68px;
-    padding: 14px 8px;
-  }
+.sidebar-compact {
+  display: none;
+}
 
-  .brand-text,
-  .nav-label,
-  .nav-section-title,
-  .status-card {
+@media (max-width: 900px) {
+  .sidebar-desktop {
     display: none;
   }
 
-  .nav-item {
+  .sidebar-compact {
+    width: 80px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: var(--md-sys-color-surface-container-low);
+    border-right: 1px solid var(--md-sys-color-outline-variant);
+    padding: 14px 0 88px;
+    gap: 10px;
+    overflow-y: auto;
+  }
+
+  .compact-brand {
+    display: flex;
     justify-content: center;
-    padding: 11px 0;
+  }
+
+  .compact-rail {
+    background: transparent;
   }
 }
 </style>

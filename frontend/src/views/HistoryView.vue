@@ -1,23 +1,12 @@
 <script setup lang="ts">
-import {
-  NButton,
-  NSelect,
-  NInput,
-  NPagination,
-  NSpin,
-  NEmpty,
-  NTag,
-  useMessage,
-} from "naive-ui";
-import { onMounted, ref, watch } from "vue";
+import type { PageEventDetail } from "@m3e/web/paginator";
+import { onMounted, onUnmounted, ref, watch } from "vue";
 
 import PageHeader from "@/components/PageHeader.vue";
-import { notifyError } from "@/services/feedback";
-import { confirmDanger } from "@/services/feedback";
+import { confirmDanger, notifyError, notifySuccess } from "@/services/feedback";
 import { useHistoryStore } from "@/stores/history";
 
 const history = useHistoryStore();
-const message = useMessage();
 
 const searchInput = ref(history.search);
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -39,6 +28,7 @@ const sourceOptions = [
 watch(searchInput, (value) => {
   if (searchTimer) clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
+    searchTimer = null;
     history.search = value;
     void history.fetchPage(1);
   }, 400);
@@ -52,22 +42,49 @@ onMounted(() => {
   void history.fetchPage();
 });
 
+onUnmounted(() => {
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+});
+
+function onTypeChange(e: Event) {
+  const val = (e.target as HTMLSelectElement).value ?? "";
+  history.filterType = val;
+}
+
+function onSourceChange(e: Event) {
+  const val = (e.target as HTMLSelectElement).value ?? "";
+  history.filterSource = val;
+}
+
+function onPageChange(e: Event) {
+  const detail = (e as CustomEvent<PageEventDetail>).detail;
+  if (!detail) return;
+  void history.fetchPage(detail.pageIndex + 1);
+}
+
+function clearSearch() {
+  searchInput.value = "";
+}
+
 function typeLabel(type: string): string {
   if (type === "image") return "图片";
   if (type === "ao3") return "AO3";
   return "文章";
 }
 
-function typeTagType(type: string): "success" | "info" | "warning" {
-  if (type === "image") return "success";
-  if (type === "ao3") return "info";
-  return "warning";
+function typeIcon(type: string): string {
+  if (type === "image") return "image";
+  if (type === "ao3") return "auto_stories";
+  return "edit_note";
 }
 
 async function copyPath(path: string) {
   try {
     await navigator.clipboard.writeText(path);
-    message.success("路径已复制到剪贴板");
+    notifySuccess("路径已复制到剪贴板");
   } catch {
     notifyError("复制失败，请手动复制");
   }
@@ -81,7 +98,7 @@ function removeItem(id: string, title: string) {
     onConfirm: async () => {
       try {
         await history.removeItem(id);
-        message.success("记录已删除");
+        notifySuccess("记录已删除");
       } catch (e) {
         notifyError(e instanceof Error ? e.message : String(e));
       }
@@ -97,7 +114,7 @@ function clearAll() {
     onConfirm: async () => {
       try {
         await history.clearAll();
-        message.success("历史记录已清空");
+        notifySuccess("历史记录已清空");
       } catch (e) {
         notifyError(e instanceof Error ? e.message : String(e));
       }
@@ -108,83 +125,154 @@ function clearAll() {
 
 <template>
   <div class="panel-stack wide">
-    <PageHeader icon="content_paste" title="下载历史" subtitle="查看与管理已下载的内容记录" />
+    <PageHeader icon="history" title="下载历史" subtitle="查看与管理已下载的内容记录" />
 
-    <div class="la-card toolbar">
-      <NInput
-        v-model:value="searchInput"
-        placeholder="搜索标题、作者或链接..."
-        clearable
-        class="toolbar-search"
-      >
-        <template #prefix><span class="mi" aria-hidden="true">search</span></template>
-      </NInput>
-      <NSelect v-model:value="history.filterType" :options="typeOptions" class="toolbar-select" />
-      <NSelect v-model:value="history.filterSource" :options="sourceOptions" class="toolbar-select" />
-      <NButton type="error" secondary @click="clearAll">
-        <template #icon><span class="mi" aria-hidden="true">delete_sweep</span></template>
-        清空
-      </NButton>
-      <div class="toolbar-stats" aria-live="polite">
-        共 {{ history.result.stats.total }} 条 · 图片 {{ history.result.stats.images }} · 文章
-        {{ history.result.stats.articles }}
-      </div>
-    </div>
+    <m3e-card variant="outlined" class="m3e-section-card">
+      <div class="card-body toolbar-card">
+        <div class="toolbar-row">
+          <m3e-form-field variant="outlined" hide-subscript="always" class="toolbar-search">
+            <label slot="label" for="history-search">搜索标题、作者或链接</label>
+            <m3e-icon slot="prefix" name="search"></m3e-icon>
+            <input id="history-search" v-model="searchInput" type="search" placeholder="输入关键词..." />
+            <m3e-icon-button
+              v-if="searchInput"
+              slot="suffix"
+              aria-label="清空搜索"
+              @click="clearSearch"
+            >
+              <m3e-icon name="close"></m3e-icon>
+            </m3e-icon-button>
+          </m3e-form-field>
 
-    <div class="la-card list-card">
-      <div v-if="history.loading" class="list-loading">
-        <NSpin size="medium" />
-        <span>加载中...</span>
-      </div>
+          <m3e-form-field variant="outlined" hide-subscript="always" class="toolbar-select">
+            <label slot="label" for="history-type">类型</label>
+            <m3e-select id="history-type" :value="history.filterType" @change="onTypeChange">
+              <m3e-option
+                v-for="opt in typeOptions"
+                :key="opt.value"
+                :value="opt.value"
+                :selected="history.filterType === opt.value"
+              >
+                {{ opt.label }}
+              </m3e-option>
+            </m3e-select>
+          </m3e-form-field>
 
-      <NEmpty
-        v-else-if="history.result.items.length === 0"
-        :description="history.loadError ? history.loadError : '暂无下载记录，去下载一些内容吧'"
-        class="list-empty"
-      />
+          <m3e-form-field variant="outlined" hide-subscript="always" class="toolbar-select">
+            <label slot="label" for="history-source">来源</label>
+            <m3e-select id="history-source" :value="history.filterSource" @change="onSourceChange">
+              <m3e-option
+                v-for="opt in sourceOptions"
+                :key="opt.value"
+                :value="opt.value"
+                :selected="history.filterSource === opt.value"
+              >
+                {{ opt.label }}
+              </m3e-option>
+            </m3e-select>
+          </m3e-form-field>
 
-      <template v-else>
-        <ul class="history-list">
-          <li v-for="item in history.result.items" :key="item.id" class="history-item">
-            <span class="mi item-type-icon" aria-hidden="true">
-              {{ item.type === "image" ? "image" : item.type === "ao3" ? "auto_stories" : "edit_note" }}
-            </span>
-            <div class="item-main">
-              <div class="item-title" :title="item.url">{{ item.title }}</div>
-              <div class="item-meta">
-                <NTag :type="typeTagType(item.type)" size="tiny" :bordered="false">{{ typeLabel(item.type) }}</NTag>
-                <span>{{ item.author }}</span>
-                <span>{{ item.download_time }}</span>
-              </div>
-            </div>
-            <div class="item-actions">
-              <NButton quaternary size="tiny" :title="'复制路径: ' + item.file_path" @click="copyPath(item.file_path)">
-                <template #icon><span class="mi" style="font-size: 16px" aria-hidden="true">content_copy</span></template>
-                复制路径
-              </NButton>
-              <NButton quaternary size="tiny" type="error" :aria-label="`删除 ${item.title}`" @click="removeItem(item.id, item.title)">
-                <template #icon><span class="mi" style="font-size: 16px" aria-hidden="true">delete</span></template>
-                删除
-              </NButton>
-            </div>
-          </li>
-        </ul>
-
-        <div class="list-pagination">
-          <NPagination
-            :page="history.page"
-            :page-count="history.result.total_pages"
-            :page-size="history.perPage"
-            @update:page="(p: number) => history.fetchPage(p)"
-          />
+          <m3e-button variant="tonal" class="m3e-danger-btn" @click="clearAll">
+            <m3e-icon slot="icon" name="delete_sweep"></m3e-icon>
+            清空
+          </m3e-button>
         </div>
-      </template>
-    </div>
+
+        <m3e-chip-set class="stats-chips" aria-live="polite">
+          <m3e-chip>
+            <m3e-icon slot="icon" name="inventory_2"></m3e-icon>
+            共 {{ history.result.stats.total }} 条
+          </m3e-chip>
+          <m3e-chip>
+            <m3e-icon slot="icon" name="image"></m3e-icon>
+            图片 {{ history.result.stats.images }}
+          </m3e-chip>
+          <m3e-chip>
+            <m3e-icon slot="icon" name="article"></m3e-icon>
+            文章 {{ history.result.stats.articles }}
+          </m3e-chip>
+        </m3e-chip-set>
+      </div>
+    </m3e-card>
+
+    <m3e-card variant="outlined" class="m3e-section-card list-card">
+      <div class="card-body">
+        <div v-if="history.loading" class="list-state">
+          <m3e-loading-indicator variant="contained"></m3e-loading-indicator>
+          <span>正在加载下载记录...</span>
+        </div>
+
+        <div v-else-if="history.result.items.length === 0" class="list-state">
+          <m3e-icon
+            :name="history.loadError ? 'cloud_off' : 'inbox'"
+            class="empty-icon"
+          ></m3e-icon>
+          <span>{{ history.loadError || "暂无下载记录，去下载一些内容吧" }}</span>
+          <m3e-button v-if="history.loadError" variant="tonal" @click="history.fetchPage()">
+            <m3e-icon slot="icon" name="refresh"></m3e-icon>
+            重试
+          </m3e-button>
+        </div>
+
+        <template v-else>
+          <m3e-list variant="segmented" class="history-list">
+            <m3e-list-item v-for="item in history.result.items" :key="item.id">
+              <div slot="leading" class="item-avatar" aria-hidden="true">
+                <m3e-icon :name="typeIcon(item.type)" filled></m3e-icon>
+              </div>
+              <span class="item-title" :title="item.url">{{ item.title }}</span>
+              <span slot="supporting-text" class="item-meta">
+                <span class="type-pill">{{ typeLabel(item.type) }}</span>
+                <span>{{ item.author }}</span>
+                <span>·</span>
+                <span>{{ item.download_time }}</span>
+              </span>
+              <div slot="trailing" class="item-actions">
+                <m3e-icon-button
+                  :title="'复制路径: ' + item.file_path"
+                  aria-label="复制路径"
+                  @click="copyPath(item.file_path)"
+                >
+                  <m3e-icon name="content_copy"></m3e-icon>
+                </m3e-icon-button>
+                <m3e-icon-button
+                  class="m3e-danger-btn"
+                  :aria-label="`删除 ${item.title}`"
+                  title="删除记录"
+                  @click="removeItem(item.id, item.title)"
+                >
+                  <m3e-icon name="delete"></m3e-icon>
+                </m3e-icon-button>
+              </div>
+            </m3e-list-item>
+          </m3e-list>
+
+          <div v-if="history.result.total > history.perPage" class="list-pagination">
+            <m3e-paginator
+              :length="history.result.total"
+              :page-size="history.perPage"
+              :page-index="history.page - 1"
+              hide-page-size
+              show-first-last-buttons
+              first-page-label="首页"
+              previous-page-label="上一页"
+              next-page-label="下一页"
+              last-page-label="末页"
+              @page="onPageChange"
+            ></m3e-paginator>
+          </div>
+        </template>
+      </div>
+    </m3e-card>
   </div>
 </template>
 
 <style scoped>
-.toolbar {
+.toolbar-card {
+  gap: 14px;
+}
+
+.toolbar-row {
   display: flex;
   gap: 12px;
   align-items: center;
@@ -193,93 +281,84 @@ function clearAll() {
 
 .toolbar-search {
   flex: 1;
-  min-width: 200px;
+  min-width: 220px;
 }
 
 .toolbar-select {
-  width: 130px;
+  width: 148px;
 }
 
-.toolbar-stats {
-  width: 100%;
-  font-size: 12.5px;
-  color: var(--la-text-muted);
+.stats-chips {
+  display: flex;
+  flex-wrap: wrap;
 }
 
 .list-card {
   min-height: 300px;
 }
 
-.list-loading {
+.list-state {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 12px;
-  padding: 48px 0;
-  color: var(--la-text-muted);
+  padding: 56px 16px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 14px;
 }
 
-.list-empty {
-  padding: 48px 0;
+.empty-icon {
+  font-size: 40px;
+  color: var(--md-sys-color-outline);
 }
 
 .history-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 520px;
+  max-height: 540px;
   overflow-y: auto;
 }
 
-.history-item {
+.item-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--md-sys-shape-corner-medium, 12px);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 12px 8px;
-  border-bottom: 1px solid var(--la-border);
-}
-
-.history-item:last-child {
-  border-bottom: none;
-}
-
-.item-type-icon {
-  font-size: 22px;
-  color: var(--la-primary);
-  flex-shrink: 0;
-}
-
-.item-main {
-  flex: 1;
-  min-width: 0;
+  justify-content: center;
 }
 
 .item-title {
   font-weight: 500;
-  font-size: 13.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--md-sys-color-on-surface);
 }
 
 .item-meta {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--la-text-muted);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.type-pill {
+  padding: 1px 8px;
+  border-radius: var(--md-sys-shape-corner-full, 999px);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .item-actions {
   display: flex;
-  gap: 4px;
-  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
 }
 
 .list-pagination {
   display: flex;
   justify-content: center;
-  padding-top: 16px;
+  padding-top: 8px;
 }
 </style>

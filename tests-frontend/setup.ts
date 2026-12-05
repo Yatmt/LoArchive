@@ -1,5 +1,12 @@
 /** jsdom 缺失的浏览器 API 补丁（所有前端测试共享）。 */
 
+if (typeof CSSStyleSheet !== "undefined" && !CSSStyleSheet.prototype.replaceSync) {
+  CSSStyleSheet.prototype.replaceSync = function () {};
+  CSSStyleSheet.prototype.replace = function () {
+    return Promise.resolve(this);
+  };
+}
+
 if (!window.matchMedia) {
   window.matchMedia = ((query: string) =>
     ({
@@ -16,6 +23,7 @@ if (!window.matchMedia) {
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
+  static CLOSED = 2;
   url: string;
   readyState = 0;
   onerror: ((ev: unknown) => void) | null = null;

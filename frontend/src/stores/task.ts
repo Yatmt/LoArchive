@@ -6,6 +6,7 @@ import { computed, ref } from "vue";
 import * as api from "@/api";
 import type { TaskStatus } from "@/api/types";
 import { notifyError, notifySuccess } from "@/services/feedback";
+import { useSettingsStore } from "@/stores/settings";
 
 const TASK_LABELS: Record<string, string> = {
   like_share_tag: "喜欢 / 推荐 / Tag 爬取",
@@ -53,6 +54,19 @@ export const useTaskStore = defineStore("task", () => {
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   /** SSE 不可用时整个会话降级为轮询 */
   let forcePolling = false;
+  /** 避免 snapshot + done 或轮询重复触发完成通知 */
+  let notifiedFinished = true;
+
+  function cleanupStream() {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
 
   function ensureStream() {
     if (forcePolling) {
@@ -104,13 +118,20 @@ export const useTaskStore = defineStore("task", () => {
   }
 
   function checkFinished(status: TaskStatus) {
-    // 快照是权威状态：短任务可能在订阅建立前就结束
-    if (!status.running && status.progress >= 100) {
+    // 快照是权威状态：短任务可能在订阅建立前就结束；中途出错时 progress 可能 < 100
+    if (!status.running && (status.progress >= 100 || Boolean(status.error))) {
       running.value = false;
-      if (status.error) {
-        notifyError(`任务失败: ${status.error}`);
-      } else {
-        notifySuccess("任务完成！");
+      cleanupStream();
+      if (!notifiedFinished) {
+        notifiedFinished = true;
+        if (status.error) {
+          notifyError(`任务失败: ${status.error}`);
+        } else {
+          const settings = useSettingsStore();
+          if (settings.settings.notify_on_complete) {
+            notifySuccess("任务完成");
+          }
+        }
       }
     }
   }
@@ -125,6 +146,8 @@ export const useTaskStore = defineStore("task", () => {
     progress.value = 0;
     message.value = "";
     dockExpanded.value = true;
+    notifiedFinished = false;
+    cleanupStream();
     ensureStream();
   }
 
@@ -138,7 +161,12 @@ export const useTaskStore = defineStore("task", () => {
     try {
       const status = await api.getTaskStatus();
       applyStatus(status);
-      if (status.running) ensureStream();
+      if (status.running) {
+        notifiedFinished = false;
+        ensureStream();
+      } else {
+        notifiedFinished = true;
+      }
     } catch {
       // 后端不可达时保持默认空闲状态
     }
@@ -155,6 +183,7 @@ export const useTaskStore = defineStore("task", () => {
     dockExpanded,
     applyStatus,
     applyLogLine,
+    cleanupStream,
     start,
     stop,
     syncFromBackend,

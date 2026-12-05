@@ -4,7 +4,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 
 import * as api from "@/api";
-import type { HistoryItem, HistoryQueryResult } from "@/api/types";
+import type { HistoryQueryResult } from "@/api/types";
 
 const EMPTY: HistoryQueryResult = {
   items: [],
@@ -25,23 +25,32 @@ export const useHistoryStore = defineStore("history", () => {
   const loading = ref(false);
   const loadError = ref("");
 
+  /** 递增请求序号，丢弃乱序返回的旧响应 */
+  let requestSeq = 0;
+
   async function fetchPage(targetPage?: number) {
+    const seq = ++requestSeq;
     loading.value = true;
     loadError.value = "";
     if (targetPage) page.value = targetPage;
     try {
-      result.value = await api.queryHistory({
+      const data = await api.queryHistory({
         page: page.value,
         perPage: perPage.value,
         type: filterType.value,
         source: filterSource.value,
         search: search.value.trim(),
       });
-      page.value = result.value.page;
+      if (seq !== requestSeq) return;
+      result.value = data;
+      page.value = data.page;
     } catch (e) {
+      if (seq !== requestSeq) return;
       loadError.value = e instanceof Error ? e.message : String(e);
     } finally {
-      loading.value = false;
+      if (seq === requestSeq) {
+        loading.value = false;
+      }
     }
   }
 

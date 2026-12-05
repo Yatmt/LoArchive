@@ -1,12 +1,11 @@
 /** 更新检查：GitHub Releases 最新版与本地版本比对（SemVer 语义的简化比较）。 */
 
-import { h } from "vue";
-
 import * as api from "@/api";
 import { openExternal } from "@/composables/usePlatform";
-import { notification } from "@/services/feedback";
+import { notifyError, notifySuccess, showUpdateDialog } from "@/services/feedback";
 
-const RELEASES_PAGE = "https://github.com/Yar1991-Translation/LoArchive/releases/latest";
+const RELEASES_PAGE = "https://github.com/Yatmt/LoArchive/releases/latest";
+const RELEASES_API = "https://api.github.com/repos/Yatmt/LoArchive/releases/latest";
 const SKIP_KEY = "loarchive_update_skip";
 
 interface GithubRelease {
@@ -79,58 +78,34 @@ export async function checkForUpdates(manual: boolean) {
   const currentVersion = await fetchCurrentVersion();
   let release: GithubRelease;
   try {
-    const response = await fetch("https://api.github.com/repos/Yar1991-Translation/LoArchive/releases/latest");
+    const response = await fetch(RELEASES_API);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     release = await response.json();
   } catch {
     if (manual) {
-      notification.error({
-        title: "检查更新失败",
-        content: "无法访问 GitHub，请检查网络后重试",
-        duration: 4000,
-      });
+      notifyError("检查更新失败：无法访问 GitHub，请检查网络后重试");
     }
     return;
   }
 
   const latest = release.tag_name?.replace(/^v/, "") ?? "";
   if (latest && compareVersions(latest, currentVersion) > 0) {
-    if (localStorage.getItem(SKIP_KEY) === latest) return;
-    notification.create({
-      title: `发现新版本 v${latest}`,
-      content: `当前版本 v${currentVersion}，可前往下载页面获取`,
-      duration: 0,
-      action: () =>
-        h("div", { style: "display:flex; gap:8px;" }, [
-          h(
-            "button",
-            {
-              style:
-                "padding:4px 12px; cursor:pointer; border:1px solid var(--la-border); background:transparent; border-radius:6px;",
-              onClick: () => {
-                localStorage.setItem(SKIP_KEY, latest);
-                notification.destroyAll();
-              },
-            },
-            "忽略此版本",
-          ),
-          h(
-            "button",
-            {
-              style:
-                "padding:4px 12px; cursor:pointer; border:none; background:var(--la-primary); color:var(--la-primary-text); border-radius:6px;",
-              onClick: () => openExternal(release.html_url ?? RELEASES_PAGE),
-            },
-            "前往下载",
-          ),
-        ]),
+    // 自动检查遵循用户忽略记录；手动检查始终提示新版本
+    if (!manual && localStorage.getItem(SKIP_KEY) === latest) return;
+    const targetUrl = release.html_url ?? RELEASES_PAGE;
+    showUpdateDialog({
+      latest,
+      current: currentVersion,
+      releaseUrl: targetUrl,
+      onSkip: () => {
+        localStorage.setItem(SKIP_KEY, latest);
+      },
+      onDownload: () => {
+        void openExternal(targetUrl);
+      },
     });
   } else if (manual) {
-    notification.success({
-      title: "已是最新版本",
-      content: `当前版本 v${currentVersion}`,
-      duration: 4000,
-    });
+    notifySuccess(`已是最新版本（v${currentVersion}）`);
   }
 }
 

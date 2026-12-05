@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NInput, NInputNumber } from "naive-ui";
 import { ref } from "vue";
 
 import ModeSelect from "@/components/ModeSelect.vue";
@@ -18,7 +17,7 @@ const modeOptions = [
 
 const mode = ref("work");
 const urlsText = ref("");
-const maxPages = ref<number | null>(5);
+const maxPages = ref(5);
 const downloadChapters = ref(true);
 const saveMetadata = ref(true);
 const exportPdf = ref(false);
@@ -32,10 +31,19 @@ function parseUrls(): string[] {
     .filter((line) => line.length > 0);
 }
 
+function readChecked(e: Event): boolean {
+  return Boolean((e.target as HTMLInputElement).checked);
+}
+
 async function start() {
   const urls = parseUrls();
   if (urls.length === 0) {
     notifyError("请输入至少一个 AO3 链接");
+    return;
+  }
+  const pages = Math.trunc(Number(maxPages.value));
+  if (!Number.isFinite(pages) || pages < 1 || pages > 50) {
+    notifyError("最大页数需在 1 到 50 之间");
     return;
   }
   starting.value = true;
@@ -47,7 +55,7 @@ async function start() {
       save_metadata: saveMetadata.value,
       export_pdf: exportPdf.value,
       export_epub: exportEpub.value,
-      max_pages: maxPages.value ?? 5,
+      max_pages: pages,
     });
     notifySuccess("任务已启动");
   } catch (e) {
@@ -62,61 +70,96 @@ async function start() {
   <div class="panel-stack">
     <PageHeader icon="auto_stories" title="AO3 文章" subtitle="下载 AO3 作品，支持 PDF / EPUB 导出，无需登录" />
 
-    <div class="la-card">
-      <ModeSelect v-model="mode" :options="modeOptions" label="下载模式" />
-    </div>
-
-    <div class="la-card">
-      <div class="form-row">
-        <label for="ao3-urls">AO3 链接（每行一个）</label>
-        <NInput
-          id="ao3-urls"
-          v-model:value="urlsText"
-          type="textarea"
-          :rows="4"
-          placeholder="https://archiveofourown.org/works/12345678"
-          :disabled="starting"
-        />
-      </div>
-
-      <div class="form-row">
-        <label for="ao3-max-pages">最大页数</label>
-        <NInputNumber
-          id="ao3-max-pages"
-          v-model:value="maxPages"
-          :min="1"
-          :max="50"
-          :style="{ maxWidth: '160px' }"
-          :disabled="starting"
-        />
-        <p class="form-hint">
-          <span class="mi" aria-hidden="true">lightbulb</span>
-          用于 Tag / 作者模式，限制爬取的页数
-        </p>
-      </div>
-
-      <div class="form-row">
-        <label>下载选项</label>
-        <div class="check-line">
-          <NCheckbox v-model:checked="downloadChapters" :disabled="starting">全部章节</NCheckbox>
-          <NCheckbox v-model:checked="saveMetadata" :disabled="starting">元数据</NCheckbox>
-          <NCheckbox v-model:checked="exportPdf" :disabled="starting">导出 PDF</NCheckbox>
-          <NCheckbox v-model:checked="exportEpub" :disabled="starting">导出 EPUB</NCheckbox>
+    <m3e-card variant="outlined" class="m3e-section-card">
+      <div class="card-body">
+        <div class="form-group">
+          <span class="form-group-label">下载模式</span>
+          <ModeSelect v-model="mode" :options="modeOptions" label="下载模式" :disabled="starting" />
         </div>
       </div>
+    </m3e-card>
 
-      <NButton type="primary" size="large" block :loading="starting" @click="start">
-        <template #icon><span class="mi" aria-hidden="true">rocket_launch</span></template>
-        开始下载
-      </NButton>
-    </div>
+    <m3e-card variant="outlined" class="m3e-section-card">
+      <div class="card-body">
+        <m3e-form-field variant="outlined" class="full-width">
+          <label slot="label" for="ao3-urls">AO3 链接（每行一个）</label>
+          <textarea
+            id="ao3-urls"
+            v-model="urlsText"
+            rows="4"
+            placeholder="https://archiveofourown.org/works/12345678"
+            :disabled="starting"
+          ></textarea>
+        </m3e-form-field>
+
+        <m3e-form-field variant="outlined" class="pages-field">
+          <label slot="label" for="ao3-max-pages">最大页数</label>
+          <input
+            id="ao3-max-pages"
+            v-model.number="maxPages"
+            type="number"
+            min="1"
+            max="50"
+            :disabled="starting"
+          />
+          <span slot="hint">用于 Tag / 作者模式，限制爬取的页数（1–50）</span>
+        </m3e-form-field>
+
+        <div class="form-group">
+          <span class="form-group-label">下载选项</span>
+          <div class="check-grid">
+            <label class="check-item" :class="{ disabled: starting }">
+              <m3e-checkbox
+                :checked="downloadChapters"
+                :disabled="starting || undefined"
+                @change="(e: Event) => (downloadChapters = readChecked(e))"
+              ></m3e-checkbox>
+              <span>全部章节</span>
+            </label>
+            <label class="check-item" :class="{ disabled: starting }">
+              <m3e-checkbox
+                :checked="saveMetadata"
+                :disabled="starting || undefined"
+                @change="(e: Event) => (saveMetadata = readChecked(e))"
+              ></m3e-checkbox>
+              <span>元数据</span>
+            </label>
+            <label class="check-item" :class="{ disabled: starting }">
+              <m3e-checkbox
+                :checked="exportPdf"
+                :disabled="starting || undefined"
+                @change="(e: Event) => (exportPdf = readChecked(e))"
+              ></m3e-checkbox>
+              <span>导出 PDF</span>
+            </label>
+            <label class="check-item" :class="{ disabled: starting }">
+              <m3e-checkbox
+                :checked="exportEpub"
+                :disabled="starting || undefined"
+                @change="(e: Event) => (exportEpub = readChecked(e))"
+              ></m3e-checkbox>
+              <span>导出 EPUB</span>
+            </label>
+          </div>
+        </div>
+
+        <m3e-button
+          variant="filled"
+          size="large"
+          class="submit-action"
+          :disabled="starting || task.running || undefined"
+          @click="start"
+        >
+          <m3e-icon slot="icon" name="rocket_launch"></m3e-icon>
+          {{ starting ? "正在启动..." : task.running ? "已有任务运行中" : "开始下载" }}
+        </m3e-button>
+      </div>
+    </m3e-card>
   </div>
 </template>
 
 <style scoped>
-.check-line {
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
+.pages-field {
+  max-width: 240px;
 }
 </style>

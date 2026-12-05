@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { NConfigProvider, NMessageProvider, darkTheme, zhCN, dateZhCN } from "naive-ui";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted } from "vue";
 
+import AppFeedback from "@/components/AppFeedback.vue";
 import AppSidebar from "@/components/AppSidebar.vue";
 import AppTitlebar from "@/components/AppTitlebar.vue";
 import OnboardingModal from "@/components/OnboardingModal.vue";
@@ -20,12 +20,10 @@ import LstView from "@/views/LstView.vue";
 import SettingsView from "@/views/SettingsView.vue";
 import SingleView from "@/views/SingleView.vue";
 
-const { naive } = useTheme();
+const { m3eTheme } = useTheme();
 const ui = useUiStore();
 const task = useTaskStore();
 const settings = useSettingsStore();
-
-const onboardingVisible = ref(false);
 
 const VIEWS = {
   lst: LstView,
@@ -43,31 +41,31 @@ onMounted(() => {
   void task.syncFromBackend();
   void settings.loadAll();
   if (!localStorage.getItem("loarchive_onboarding_done")) {
-    onboardingVisible.value = true;
+    ui.onboardingVisible = true;
   }
   scheduleUpdateCheck();
 });
 </script>
 
 <template>
-  <NConfigProvider
-    :theme="naive.darkTheme ? darkTheme : null"
-    :theme-overrides="naive.overrides"
-    :locale="zhCN"
-    :date-locale="dateZhCN"
+  <m3e-theme
+    :color="m3eTheme.color"
+    :scheme="m3eTheme.scheme"
+    :variant="m3eTheme.variant"
+    :contrast="m3eTheme.contrast"
+    :motion="m3eTheme.motion"
   >
-    <NMessageProvider>
-      <div class="app-shell">
-        <AppTitlebar />
-        <div class="app-body">
-          <AppSidebar />
-          <main class="app-main">
-            <component :is="currentView" />
-          </main>
-        </div>
-        <TaskDock />
-        <OnboardingModal :show="onboardingVisible" @done="onboardingVisible = false" />
+    <div class="app-shell">
+      <AppTitlebar />
+      <div class="app-body">
+        <AppSidebar />
+        <main class="app-main">
+          <component :is="currentView" />
+        </main>
       </div>
-    </NMessageProvider>
-  </NConfigProvider>
+      <TaskDock />
+      <OnboardingModal :show="ui.onboardingVisible" @done="ui.onboardingVisible = false" />
+      <AppFeedback />
+    </div>
+  </m3e-theme>
 </template>

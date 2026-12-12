@@ -61,11 +61,11 @@ async function start() {
         <div class="form-group">
           <span class="form-group-label">时间范围（可选）</span>
           <div class="date-pair">
-            <m3e-form-field variant="outlined">
+            <m3e-form-field variant="outlined" float-label="always">
               <label slot="label" for="author-img-start">开始时间</label>
               <input id="author-img-start" v-model="startTime" type="date" :disabled="starting" />
             </m3e-form-field>
-            <m3e-form-field variant="outlined">
+            <m3e-form-field variant="outlined" float-label="always">
               <label slot="label" for="author-img-end">结束时间</label>
               <input id="author-img-end" v-model="endTime" type="date" :disabled="starting" />
             </m3e-form-field>
@@ -74,7 +74,7 @@ async function start() {
 
         <m3e-button
           variant="filled"
-          size="large"
+          size="medium"
           class="submit-action"
           :disabled="starting || task.running || undefined"
           @click="start"
@@ -90,8 +90,13 @@ async function start() {
 <style scoped>
 .date-pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 14px;
-  max-width: 480px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  max-width: 560px;
+}
+
+.date-pair m3e-form-field {
+  width: 100%;
+  min-width: 0;
 }
 </style>

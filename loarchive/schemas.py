@@ -31,6 +31,19 @@ class SingleParams(BaseModel):
     urls: list[str] = Field(default_factory=list)
 
 
+class PostCollectionParams(BaseModel):
+    """Lofter 合集下载任务参数。"""
+
+    mode: Literal["collection", "author"] = "collection"
+    targets: list[str] = Field(default_factory=list)
+    author_url: str = ""
+    order: Literal["asc", "desc"] = "asc"
+    save_img: bool = True
+    rewrite: bool = False
+    export_epub: bool = False
+    export_pdf: bool = False
+
+
 class Ao3Params(BaseModel):
     urls: list[str] = Field(default_factory=list)
     mode: Literal["work", "series", "author", "tag"] = "work"
@@ -47,6 +60,7 @@ TASK_PARAM_MODELS: dict[str, type[BaseModel]] = {
     "author_txt": AuthorTxtParams,
     "single_img": SingleParams,
     "single_txt": SingleParams,
+    "post_collection": PostCollectionParams,
     "ao3": Ao3Params,
 }
 

@@ -67,7 +67,14 @@ export interface FilesResult {
 }
 
 /** 任务类型与其参数（与 schemas.TASK_PARAM_MODELS 对应） */
-export type TaskType = "like_share_tag" | "author_img" | "author_txt" | "single_img" | "single_txt" | "ao3";
+export type TaskType =
+  | "like_share_tag"
+  | "author_img"
+  | "author_txt"
+  | "single_img"
+  | "single_txt"
+  | "post_collection"
+  | "ao3";
 
 export interface LstParams {
   url: string;
@@ -85,6 +92,17 @@ export interface AuthorImgParams {
 
 export interface AuthorTxtParams {
   author_url: string;
+}
+
+export interface PostCollectionParams {
+  mode: "collection" | "author";
+  targets: string[];
+  author_url: string;
+  order: "asc" | "desc";
+  save_img: boolean;
+  rewrite: boolean;
+  export_epub: boolean;
+  export_pdf: boolean;
 }
 
 export interface Ao3Params {

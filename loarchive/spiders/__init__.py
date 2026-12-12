@@ -3,6 +3,7 @@
 from .ao3 import run as run_ao3
 from .lofter_author import run_author_img, run_author_txt
 from .lofter_collection import run_like_share_tag
+from .lofter_post_collection import run_post_collection
 from .lofter_single import run_single_img, run_single_txt
 
 TASK_RUNNERS = {
@@ -11,5 +12,6 @@ TASK_RUNNERS = {
     "author_img": run_author_img,
     "author_txt": run_author_txt,
     "like_share_tag": run_like_share_tag,
+    "post_collection": run_post_collection,
     "ao3": run_ao3,
 }

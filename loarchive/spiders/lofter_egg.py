@@ -159,7 +159,13 @@ def _save_egg(ctx, egg: dict, post_url: str, text_dir: str, image_dir: str) -> N
             ctx.log(f"   ⚠️ 彩蛋图片下载失败: {os.path.basename(image_path)}")
 
 
-def download_eggs_for_post(ctx, post_url: str, text_dir: str, image_dir: str) -> None:
+def download_eggs_for_post(
+    ctx,
+    post_url: str,
+    text_dir: str,
+    image_dir: str,
+    session: requests.Session | None = None,
+) -> None:
     """检查并下载一个帖子上"当前账户已解锁"的彩蛋。绝不抛异常、绝不支付。
 
     未解锁的彩蛋只提示跳过——解锁（送礼支付）需要用户在 Lofter 客户端
@@ -170,9 +176,9 @@ def download_eggs_for_post(ctx, post_url: str, text_dir: str, image_dir: str) ->
         return
 
     try:
-        session = build_egg_session(ctx.config)
+        active_session = session if session is not None else build_egg_session(ctx.config)
         data = _get_json(
-            session,
+            active_session,
             "/v1.1/trade/gift/post/newSupportInfo",
             {"postId": post_id, "blogId": blog_id, "vipFans": 0, "openFansVipPlan": 0, "scene": "note"},
         )
@@ -194,7 +200,7 @@ def download_eggs_for_post(ctx, post_url: str, text_dir: str, image_dir: str) ->
                 plan = gift
             else:
                 data_plan = _get_json(
-                    session,
+                    active_session,
                     "/v1.1/trade/gift/myReturnGift",
                     {"postId": post_id, "blogId": blog_id, "id": gift["id"]},
                 )

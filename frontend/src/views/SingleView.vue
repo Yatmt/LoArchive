@@ -73,7 +73,7 @@ async function start() {
 
         <m3e-button
           variant="filled"
-          size="large"
+          size="medium"
           class="submit-action"
           :disabled="starting || task.running || undefined"
           @click="start"

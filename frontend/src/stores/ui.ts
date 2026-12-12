@@ -3,7 +3,15 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 
-export type ViewName = "lst" | "author-img" | "author-txt" | "single" | "ao3" | "history" | "settings";
+export type ViewName =
+  | "lst"
+  | "author-img"
+  | "author-txt"
+  | "collection"
+  | "single"
+  | "ao3"
+  | "history"
+  | "settings";
 
 export const useUiStore = defineStore("ui", () => {
   const currentView = ref<ViewName>("lst");

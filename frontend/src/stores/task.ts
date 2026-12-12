@@ -12,6 +12,7 @@ const TASK_LABELS: Record<string, string> = {
   like_share_tag: "喜欢 / 推荐 / Tag 爬取",
   author_img: "作者图片下载",
   author_txt: "作者文章下载",
+  post_collection: "合集下载",
   single_img: "单篇图片保存",
   single_txt: "单篇文章保存",
   ao3: "AO3 下载",

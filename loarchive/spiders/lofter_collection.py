@@ -9,9 +9,10 @@ import time
 import requests
 from lxml.html import etree
 
+from ..errors import RateLimitError
 from ..exporters.pdf import generate_lofter_pdf
 from ..utils import CHROME_UA, sanitize_filename
-from .common import download_file, guess_image_type, save_root, unique_file_path
+from .common import download_file, guess_image_type, lofter_request, polite_sleep, save_root, unique_file_path
 
 logger = logging.getLogger("loarchive.spider.collection")
 
@@ -206,7 +207,7 @@ def run_like_share_tag(ctx, params: dict) -> None:
             ctx.log("📖 获取用户信息...")
             host = re.search(r"https://(.*?)/", url).group(1)
             session.headers["Host"] = host
-            user_page = session.get(url).content.decode("utf-8")
+            user_page = lofter_request(session, "GET", url, ctx=ctx).content.decode("utf-8", errors="replace")
             user_page_parse = etree.HTML(user_page)
             try:
                 user_id = user_page_parse.xpath("//body/iframe[@id='control_frame']/@src")[0].split("blogId=")[1]
@@ -241,8 +242,8 @@ def run_like_share_tag(ctx, params: dict) -> None:
             ctx.log(f"   请求 {got_num}-{got_num + get_num}...")
             ctx.set_progress(min(30, int(got_num / 10)))
 
-            response = session.post(requests_url, data=data)
-            content = response.content.decode("utf-8")
+            response = lofter_request(session, "POST", requests_url, ctx=ctx, data=data)
+            content = response.content.decode("utf-8", errors="replace")
 
             # 按 activityTags 切分
             new_info = content.split("activityTags")[1:]
@@ -279,7 +280,7 @@ def run_like_share_tag(ctx, params: dict) -> None:
                     logger.debug("tag 模式未找到下一页时间戳，停止翻页")
                     break
 
-            time.sleep(0.5)
+            polite_sleep(ctx, 0.8, 1.6)
 
         ctx.log(f"📊 共获取到 {real_got_num} 条博客信息")
 
@@ -332,9 +333,9 @@ def run_like_share_tag(ctx, params: dict) -> None:
                         try:
                             img_type = guess_image_type(img_url)
                             pic_name = f"{blog['public_time']}({img_idx + 1}).{img_type}"
-                            img_path = os.path.join(author_img_dir, pic_name)
+                            img_path = unique_file_path(author_img_dir, pic_name)
 
-                            download_file(img_url, img_path, referer=blog["url"].split("post")[0])
+                            download_file(img_url, img_path, referer=blog["url"].split("post")[0], ctx=ctx)
 
                             saved_img += 1
                         except Exception as e:
@@ -405,12 +406,14 @@ def run_like_share_tag(ctx, params: dict) -> None:
                 logger.warning("保存博客失败 %s（跳过）: %s", blog.get("url", "?"), e)
                 continue
 
-            time.sleep(0.1)
+            polite_sleep(ctx, 0.15, 0.35)
 
         ctx.log("✅ 保存完成！（文件按作者分类存放）")
         ctx.log(f"   📷 图片: {saved_img} 张 → {img_base_dir}/作者名/")
         ctx.log(f"   📝 文章: {saved_txt} 篇 → {txt_base_dir}/作者名/")
 
+    except RateLimitError as e:
+        ctx.log(f"❌ {e}")
     except Exception as e:
         logger.exception("like/share/tag 任务执行失败")
         import traceback

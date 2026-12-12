@@ -124,7 +124,12 @@ m3e-theme {
   font-size: 22px;
 }
 
-/* 表单排布 */
+/* 表单排布：覆盖 @m3e/web 表单默认 270px 固定宽度，防止窄容器或双列日期控件横向重叠 */
+m3e-form-field {
+  --m3e-form-field-width: 100%;
+  max-width: 100%;
+}
+
 .form-group {
   display: flex;
   flex-direction: column;
@@ -164,9 +169,13 @@ m3e-theme {
   cursor: not-allowed;
 }
 
+/* 主提交按钮：使用克制的桌面端比例，避免 @m3e/web size="large" (96px/24px) 导致字号过大 */
 .submit-action {
   width: 100%;
   margin-top: 4px;
+  --m3e-button-medium-container-height: 48px;
+  --m3e-button-medium-label-text-font-size: 15px;
+  --m3e-button-medium-icon-size: 20px;
 }
 
 /* M3E 语义色按钮辅助（危险操作） */

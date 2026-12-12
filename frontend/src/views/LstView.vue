@@ -139,7 +139,7 @@ function readChecked(e: Event): boolean {
           </div>
         </div>
 
-        <m3e-form-field variant="outlined" class="date-field">
+        <m3e-form-field variant="outlined" float-label="always" class="date-field">
           <label slot="label" for="lst-start-time">开始时间（可选）</label>
           <input id="lst-start-time" v-model="startTime" type="date" :disabled="starting" />
           <span slot="hint">留空表示不限制时间</span>
@@ -147,7 +147,7 @@ function readChecked(e: Event): boolean {
 
         <m3e-button
           variant="filled"
-          size="large"
+          size="medium"
           class="submit-action"
           :disabled="starting || task.running || undefined"
           @click="start"
@@ -162,6 +162,7 @@ function readChecked(e: Event): boolean {
 
 <style scoped>
 .date-field {
+  width: 100%;
   max-width: 280px;
 }
 </style>

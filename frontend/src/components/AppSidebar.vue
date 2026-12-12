@@ -29,6 +29,7 @@ const sections: NavSection[] = [
       { view: "lst", label: "喜欢 / 推荐 / Tag", shortLabel: "收藏", icon: "favorite" },
       { view: "author-img", label: "作者图片", shortLabel: "图片", icon: "image" },
       { view: "author-txt", label: "作者文章", shortLabel: "文章", icon: "edit_note" },
+      { view: "collection", label: "合集下载", shortLabel: "合集", icon: "collections_bookmark" },
       { view: "single", label: "单篇保存", shortLabel: "单篇", icon: "attach_file" },
     ],
   },

@@ -15,6 +15,7 @@ import { useUiStore } from "@/stores/ui";
 import Ao3View from "@/views/Ao3View.vue";
 import AuthorImageView from "@/views/AuthorImageView.vue";
 import AuthorTextView from "@/views/AuthorTextView.vue";
+import CollectionView from "@/views/CollectionView.vue";
 import HistoryView from "@/views/HistoryView.vue";
 import LstView from "@/views/LstView.vue";
 import SettingsView from "@/views/SettingsView.vue";
@@ -29,6 +30,7 @@ const VIEWS = {
   lst: LstView,
   "author-img": AuthorImageView,
   "author-txt": AuthorTextView,
+  collection: CollectionView,
   single: SingleView,
   ao3: Ao3View,
   history: HistoryView,

@@ -1,4 +1,4 @@
-"""Lofter 作者内容爬取：作者图片 / 作者文章。"""
+"""Lofter 作者内容爬取：作者图片 / 作者文章（含防限流会话复用、时间范围过滤与移动端 API 回退）。"""
 
 import logging
 import os
@@ -8,19 +8,31 @@ import time
 import requests
 from lxml.html import etree
 
-from ..utils import CHROME_UA, filter_lofter_image_urls, get_headers, guess_image_type, sanitize_filename
-from .common import LOFTER_IMG_PATTERN, download_file, save_root, unique_file_path
-from .lofter_single import extract_article_text, extract_title
+from ..errors import RateLimitError
+from ..utils import CHROME_UA, filter_lofter_image_urls, guess_image_type, sanitize_filename
+from .common import (
+    LOFTER_IMG_PATTERN,
+    build_lofter_api_session,
+    build_lofter_web_session,
+    download_file,
+    lofter_request,
+    polite_sleep,
+    save_root,
+    unique_file_path,
+)
+from .lofter_single import extract_article_text, extract_title, fetch_post_via_api
 
 logger = logging.getLogger("loarchive.spider.author")
 
 ARCHIVE_QUERY_NUM = 50
 
 
-def fetch_author_info(author_url: str, cookies: dict):
+def fetch_author_info(author_url: str, cookies: dict, session: requests.Session | None = None, ctx=None):
     """获取作者信息，返回 (author_id, author_name, author_ip)；失败返回 None。"""
+    active_session = session if session is not None else build_lofter_web_session(cookies)
     author_view_url = author_url + "view"
-    author_view_html = requests.get(author_view_url, headers=get_headers(), cookies=cookies).content.decode("utf-8")
+    resp = lofter_request(active_session, "GET", author_view_url, ctx=ctx, headers={"Referer": author_url})
+    author_view_html = resp.content.decode("utf-8", errors="replace")
     author_page_parse = etree.HTML(author_view_html)
 
     try:
@@ -34,9 +46,15 @@ def fetch_author_info(author_url: str, cookies: dict):
 
 
 def fetch_archive_records(
-    author_url: str, author_id: str, cookies: dict, ctx, query_num: int = ARCHIVE_QUERY_NUM
+    author_url: str,
+    author_id: str,
+    cookies: dict,
+    ctx,
+    query_num: int = ARCHIVE_QUERY_NUM,
+    session: requests.Session | None = None,
 ) -> list:
     """通过 ArchiveBean DWR 接口分页获取作者全部博客记录（原始字符串列表）。"""
+    active_session = session if session is not None else build_lofter_web_session(cookies)
     archive_url = author_url + "dwr/call/plaincall/ArchiveBean.getArchivePostByTime.dwr"
 
     data = {
@@ -67,8 +85,8 @@ def fetch_archive_records(
         ctx.log(f"   获取第 {page_num} 页...")
         ctx.set_progress(min(30, page_num * 5))
 
-        response = requests.post(archive_url, data=data, headers=header, cookies=cookies)
-        page_data = response.content.decode("utf-8")
+        response = lofter_request(active_session, "POST", archive_url, ctx=ctx, data=data, headers=header)
+        page_data = response.content.decode("utf-8", errors="replace")
 
         new_blogs_info = re.findall(r"s[\d]*.blogId.*\n.*noticeLinkTitle", page_data)
         all_blog_info += new_blogs_info
@@ -83,7 +101,7 @@ def fetch_archive_records(
             logger.debug("归档页未找到下一页时间戳，停止翻页")
             break
 
-        time.sleep(0.5)
+        polite_sleep(ctx, 0.8, 1.5)
 
     return all_blog_info
 
@@ -113,10 +131,27 @@ def parse_archive_records(all_blog_info: list) -> list:
     return records
 
 
+def filter_records_by_date(records: list[dict], start_time: str = "", end_time: str = "") -> list[dict]:
+    """按 YYYY-MM-DD 日期范围过滤归档记录（纯函数）。"""
+    if not start_time and not end_time:
+        return records
+    filtered = []
+    for r in records:
+        dt = r.get("time", "")
+        if start_time and dt < start_time:
+            continue
+        if end_time and dt > end_time:
+            continue
+        filtered.append(r)
+    return filtered
+
+
 def run_author_img(ctx, params: dict) -> None:
     """运行作者图片爬取任务。"""
     ctx.log("🚀 开始爬取作者图片")
     author_url = params.get("author_url", "")
+    start_time = (params.get("start_time") or "").strip()
+    end_time = (params.get("end_time") or "").strip()
 
     if not author_url:
         ctx.log("❌ 请提供作者主页链接")
@@ -131,9 +166,11 @@ def run_author_img(ctx, params: dict) -> None:
         login_key = ctx.config["login_key"]
         login_auth = ctx.config["login_auth"]
         cookies = {login_key: login_auth}
+        web_session = build_lofter_web_session(cookies)
+        api_session = build_lofter_api_session(ctx.config)
 
         # 获取作者信息
-        info = fetch_author_info(author_url, cookies)
+        info = fetch_author_info(author_url, cookies, session=web_session, ctx=ctx)
         if info is None:
             ctx.log("❌ 无法获取作者信息")
             return
@@ -142,12 +179,12 @@ def run_author_img(ctx, params: dict) -> None:
 
         # 获取归档页
         ctx.log("📚 正在获取归档页...")
-        all_blog_info = fetch_archive_records(author_url, author_id, cookies, ctx)
+        all_blog_info = fetch_archive_records(author_url, author_id, cookies, ctx, session=web_session)
 
         ctx.log(f"📊 共获取 {len(all_blog_info)} 条博客记录")
 
-        # 解析博客信息，获取图片博客
-        records = parse_archive_records(all_blog_info)
+        # 解析博客信息，按时间范围过滤并筛出图片博客
+        records = filter_records_by_date(parse_archive_records(all_blog_info), start_time, end_time)
         img_blogs = [{"url": author_url + "post/" + r["permalink"], "time": r["time"]} for r in records if r["has_img"]]
 
         ctx.log(f"🖼️ 共找到 {len(img_blogs)} 篇图片博客")
@@ -168,34 +205,43 @@ def run_author_img(ctx, params: dict) -> None:
             ctx.check_cancel()
             ctx.set_progress(30 + int((idx / len(img_blogs)) * 70))
 
+            if idx > 0:
+                polite_sleep(ctx, 1.0, 2.0)
+
             try:
-                blog_html = requests.get(blog["url"], headers=get_headers(), cookies=cookies).content.decode("utf-8")
-
-                imgs_url = re.findall(LOFTER_IMG_PATTERN, blog_html)
-
-                # 过滤
-                filtered_imgs = filter_lofter_image_urls(imgs_url)
+                try:
+                    resp = lofter_request(web_session, "GET", blog["url"], ctx=ctx, headers={"Referer": author_url})
+                    blog_html = resp.content.decode("utf-8", errors="replace")
+                    imgs_url = re.findall(LOFTER_IMG_PATTERN, blog_html)
+                    filtered_imgs = filter_lofter_image_urls(imgs_url)
+                except RateLimitError:
+                    ctx.log("   ⚠️ 网页端触发限流，尝试切换移动端 API 回退获取...")
+                    api_post = fetch_post_via_api(blog["url"], api_session, ctx=ctx)
+                    if api_post is None:
+                        raise
+                    filtered_imgs = api_post["images"]
 
                 for img_idx, img_url in enumerate(filtered_imgs):
                     ctx.check_cancel()
                     img_type = guess_image_type(img_url)
 
                     pic_name = f"{author_name_safe}[{author_ip}] {blog['time']}({img_idx + 1}).{img_type}"
-                    img_path = os.path.join(dir_path, pic_name)
+                    img_path = unique_file_path(dir_path, pic_name)
 
-                    download_file(img_url, img_path, referer=author_url)
+                    download_file(img_url, img_path, referer=author_url, session=web_session, ctx=ctx)
 
                     total_saved += 1
 
                 if idx % 10 == 0:
                     ctx.log(f"   📥 进度: {idx + 1}/{len(img_blogs)} 博客, 已保存 {total_saved} 张图片")
 
+            except RateLimitError as e:
+                ctx.log(f"❌ {e}")
+                break
             except Exception as e:
                 logger.warning("处理博客失败 %s: %s", blog["url"], e)
                 ctx.log(f"   ⚠️ 处理博客失败: {blog['url']} - {str(e)}")
                 continue
-
-            time.sleep(0.3)
 
         # 记录到下载历史
         if total_saved > 0:
@@ -203,6 +249,8 @@ def run_author_img(ctx, params: dict) -> None:
 
         ctx.log(f"✅ 完成！共保存 {total_saved} 张图片到 {dir_path}")
 
+    except RateLimitError as e:
+        ctx.log(f"❌ {e}")
     except Exception as e:
         logger.exception("作者图片任务执行失败")
         import traceback
@@ -229,9 +277,11 @@ def run_author_txt(ctx, params: dict) -> None:
         login_key = ctx.config["login_key"]
         login_auth = ctx.config["login_auth"]
         cookies = {login_key: login_auth}
+        web_session = build_lofter_web_session(cookies)
+        api_session = build_lofter_api_session(ctx.config)
 
         # 获取作者信息
-        info = fetch_author_info(author_url, cookies)
+        info = fetch_author_info(author_url, cookies, session=web_session, ctx=ctx)
         if info is None:
             ctx.log("❌ 无法获取作者信息")
             return
@@ -240,7 +290,7 @@ def run_author_txt(ctx, params: dict) -> None:
 
         # 获取归档页
         ctx.log("📚 正在获取归档页...")
-        all_blog_info = fetch_archive_records(author_url, author_id, cookies, ctx)
+        all_blog_info = fetch_archive_records(author_url, author_id, cookies, ctx, session=web_session)
         records = parse_archive_records(all_blog_info)
 
         ctx.log(f"📊 共获取 {len(records)} 条博客记录")
@@ -262,15 +312,26 @@ def run_author_txt(ctx, params: dict) -> None:
             ctx.check_cancel()
             ctx.set_progress(30 + int((idx / len(records)) * 70))
 
+            if idx > 0:
+                polite_sleep(ctx, 1.0, 2.0)
+
             blog_url = author_url + "post/" + record["permalink"]
 
             try:
-                blog_html = requests.get(blog_url, headers=get_headers(), cookies=cookies).content.decode("utf-8")
-                blog_parse = etree.HTML(blog_html)
-
-                title = extract_title(blog_parse)
-                # 仅使用正文区域提取（不回退整页转换），纯图片博客无正文则跳过
-                content_text = extract_article_text(blog_parse, blog_html, allow_full_fallback=False)
+                try:
+                    resp = lofter_request(web_session, "GET", blog_url, ctx=ctx, headers={"Referer": author_url})
+                    blog_html = resp.content.decode("utf-8", errors="replace")
+                    blog_parse = etree.HTML(blog_html)
+                    title = extract_title(blog_parse)
+                    # 仅使用正文区域提取（不回退整页转换），纯图片博客无正文则跳过
+                    content_text = extract_article_text(blog_parse, blog_html, allow_full_fallback=False)
+                except RateLimitError:
+                    ctx.log("   ⚠️ 网页端触发限流，尝试切换移动端 API 回退获取...")
+                    api_post = fetch_post_via_api(blog_url, api_session, ctx=ctx)
+                    if api_post is None:
+                        raise
+                    title = api_post["title"]
+                    content_text = api_post["content_text"]
 
                 if not content_text.strip():
                     skipped_count += 1
@@ -301,12 +362,13 @@ def run_author_txt(ctx, params: dict) -> None:
                     "article", blog_url, title or f"{author_name} {record['time']}", author_name, file_path, "lofter"
                 )
 
+            except RateLimitError as e:
+                ctx.log(f"❌ {e}")
+                break
             except Exception as e:
                 logger.warning("解析博客失败 %s: %s", blog_url, e)
                 ctx.log(f"   ⚠️ 解析失败: {blog_url} - {str(e)}")
                 continue
-
-            time.sleep(0.5)  # 防止请求过快
 
         if saved_count > 0:
             ctx.add_history(
@@ -315,6 +377,8 @@ def run_author_txt(ctx, params: dict) -> None:
 
         ctx.log(f"✅ 文章保存完成！共保存 {saved_count} 篇（跳过无正文博客 {skipped_count} 篇）到 {dir_path}")
 
+    except RateLimitError as e:
+        ctx.log(f"❌ {e}")
     except Exception as e:
         logger.exception("作者文章任务执行失败")
         import traceback

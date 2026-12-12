@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as api from "@/api";
+import { ApiError } from "@/api/client";
+import { notifyError, showUpdateDialog } from "@/services/feedback";
 import { checkForUpdates, compareVersions } from "@/services/updater";
-import { showUpdateDialog } from "@/services/feedback";
 
 vi.mock("@/api", () => ({
   getVersion: vi.fn().mockResolvedValue({ version: "2.1.0" }),
+  checkUpdate: vi.fn(),
 }));
 
 vi.mock("@/services/feedback", () => ({
@@ -48,16 +51,12 @@ describe("checkForUpdates", () => {
 
   it("自动检查跳过已忽略版本，手动检查仍显示更新提示", async () => {
     localStorage.setItem("loarchive_update_skip", "2.2.0");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          tag_name: "v2.2.0",
-          html_url: "https://github.com/Yatmt/LoArchive/releases/tag/v2.2.0",
-        }),
-      }),
-    );
+    vi.mocked(api.checkUpdate).mockResolvedValue({
+      current: "2.1.0",
+      latest: "2.2.0",
+      release_url: "https://github.com/Yatmt/LoArchive/releases/tag/v2.2.0",
+      source: "github-redirect",
+    });
 
     await checkForUpdates(false);
     expect(showUpdateDialog).not.toHaveBeenCalled();
@@ -66,5 +65,32 @@ describe("checkForUpdates", () => {
     expect(showUpdateDialog).toHaveBeenCalledWith(
       expect.objectContaining({ latest: "2.2.0", current: "2.1.0" }),
     );
+  });
+
+  it("后端 404 时回退前端直连 GitHub API", async () => {
+    vi.mocked(api.checkUpdate).mockRejectedValue(new ApiError(404, "接口不存在"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          tag_name: "v2.3.1",
+          html_url: "https://github.com/Yatmt/LoArchive/releases/tag/v2.3.1",
+        }),
+      }),
+    );
+
+    await checkForUpdates(true);
+    expect(showUpdateDialog).toHaveBeenCalledWith(
+      expect.objectContaining({ latest: "2.3.1", current: "2.1.0" }),
+    );
+  });
+
+  it("后端返回 502 时直接提示具体错误原因", async () => {
+    vi.mocked(api.checkUpdate).mockRejectedValue(new ApiError(502, "无法获取最新版本（连接 GitHub 超时）"));
+
+    await checkForUpdates(true);
+    expect(notifyError).toHaveBeenCalledWith("检查更新失败：无法获取最新版本（连接 GitHub 超时）");
   });
 });

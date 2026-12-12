@@ -1,6 +1,6 @@
+use std::sync::Mutex;
 use tauri::Manager;
 use tauri_plugin_shell::ShellExt;
-use std::sync::Mutex;
 
 // 存储后端进程
 static BACKEND_HANDLE: Mutex<Option<tauri_plugin_shell::process::CommandChild>> = Mutex::new(None);
@@ -26,7 +26,7 @@ pub fn run() {
                 // 等待后端启动
                 std::thread::sleep(std::time::Duration::from_secs(2));
             }
-            
+
             // 日志插件 (仅开发模式)
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -35,28 +35,26 @@ pub fn run() {
                         .build(),
                 )?;
             }
-            
+
             // 设置窗口标题
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title("LoArchive");
             }
-            
+
             Ok(())
         })
-        .on_window_event(|window, event| {
-            match event {
-                tauri::WindowEvent::CloseRequested { .. } => {
-                    if window.label() == "main" {
-                        stop_backend();
-                    }
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { .. } => {
+                if window.label() == "main" {
+                    stop_backend();
                 }
-                tauri::WindowEvent::Destroyed => {
-                    if window.label() == "main" {
-                        stop_backend();
-                    }
-                }
-                _ => {}
             }
+            tauri::WindowEvent::Destroyed => {
+                if window.label() == "main" {
+                    stop_backend();
+                }
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -69,22 +67,25 @@ pub fn run() {
 }
 
 fn start_backend_sidecar(app: &tauri::AppHandle) -> Result<(), String> {
+    // 防止旧版本或异常退出遗留的后端占用 5000 端口
+    kill_stale_backend_processes();
+
     let shell = app.shell();
-    
+
     // sidecar 名称需要与 tauri.conf.json 中 bundle.externalBin 配置匹配
     let sidecar = shell
         .sidecar("loarchive-backend")
         .map_err(|e| format!("Failed to create sidecar command: {}", e))?;
-    
+
     let (mut rx, child) = sidecar
         .spawn()
         .map_err(|e| format!("Failed to spawn sidecar: {}", e))?;
-    
+
     // 存储进程句柄
     if let Ok(mut guard) = BACKEND_HANDLE.lock() {
         *guard = Some(child);
     }
-    
+
     // 在后台读取输出（可选，用于调试）
     std::thread::spawn(move || {
         while let Some(event) = rx.blocking_recv() {
@@ -103,27 +104,49 @@ fn start_backend_sidecar(app: &tauri::AppHandle) -> Result<(), String> {
             }
         }
     });
-    
+
     Ok(())
+}
+
+#[cfg(windows)]
+fn run_taskkill(args: &[&str]) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let _ = std::process::Command::new("taskkill")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+}
+
+fn kill_stale_backend_processes() {
+    // PyInstaller --onefile 会拉起子进程，必须带 /T 杀整棵进程树；
+    // Tauri 安装后二进制名为 loarchive-backend.exe，同时兼容带 target triple 的名称。
+    #[cfg(windows)]
+    {
+        run_taskkill(&["/F", "/T", "/IM", "loarchive-backend.exe"]);
+        run_taskkill(&[
+            "/F",
+            "/T",
+            "/IM",
+            "loarchive-backend-x86_64-pc-windows-msvc.exe",
+        ]);
+    }
 }
 
 fn stop_backend() {
     if let Ok(mut guard) = BACKEND_HANDLE.lock() {
         if let Some(child) = guard.take() {
-            match child.kill() {
-                Ok(_) => println!("Backend process stopped successfully"),
-                Err(e) => eprintln!("Failed to stop backend: {}", e),
+            #[cfg(windows)]
+            {
+                let pid = child.pid().to_string();
+                run_taskkill(&["/F", "/T", "/PID", &pid]);
+            }
+            if let Err(e) = child.kill() {
+                eprintln!("Failed to stop backend child handle: {}", e);
             }
         }
     }
-    
-    // 额外清理：尝试终止所有遗留的后端进程
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/F", "/IM", "loarchive-backend-x86_64-pc-windows-msvc.exe"])
-            .creation_flags(0x08000000) // CREATE_NO_WINDOW
-            .output();
-    }
+
+    // 额外清理：确保没有遗留的 PyInstaller 子进程占用文件或 5000 端口
+    kill_stale_backend_processes();
 }

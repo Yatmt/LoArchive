@@ -1,12 +1,14 @@
-/** 更新检查：GitHub Releases 最新版与本地版本比对（SemVer 语义的简化比较）。 */
+/** 更新检查：优先通过本地后端检查（免 GitHub API 限流且自动继承系统代理），不可达时回退前端直连。 */
 
 import * as api from "@/api";
+import { ApiError } from "@/api/client";
 import { openExternal } from "@/composables/usePlatform";
 import { notifyError, notifySuccess, showUpdateDialog } from "@/services/feedback";
 
 const RELEASES_PAGE = "https://github.com/Yatmt/LoArchive/releases/latest";
 const RELEASES_API = "https://api.github.com/repos/Yatmt/LoArchive/releases/latest";
 const SKIP_KEY = "loarchive_update_skip";
+const FETCH_TIMEOUT_MS = 8000;
 
 interface GithubRelease {
   tag_name?: string;
@@ -21,7 +23,7 @@ interface ParsedVersion {
 }
 
 function parseVersion(version: string): ParsedVersion {
-  const cleaned = version.replace(/^v/, "");
+  const cleaned = version.replace(/^v/i, "");
   const dash = cleaned.indexOf("-");
   const core = dash === -1 ? cleaned : cleaned.slice(0, dash);
   const pre = dash === -1 ? null : cleaned.slice(dash + 1);
@@ -74,25 +76,76 @@ export async function fetchCurrentVersion(): Promise<string> {
   }
 }
 
-export async function checkForUpdates(manual: boolean) {
-  const currentVersion = await fetchCurrentVersion();
-  let release: GithubRelease;
+async function fetchLatestFromBrowser(): Promise<{ latest: string; releaseUrl: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(RELEASES_API);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    release = await response.json();
-  } catch {
-    if (manual) {
-      notifyError("检查更新失败：无法访问 GitHub，请检查网络后重试");
+    const response = await fetch(RELEASES_API, {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: controller.signal,
+    });
+    if (response.status === 403 || response.status === 429) {
+      throw new Error(`GitHub API 限流 (HTTP ${response.status})`);
     }
-    return;
+    if (!response.ok) {
+      throw new Error(`GitHub 返回 HTTP ${response.status}`);
+    }
+    const release = (await response.json()) as GithubRelease;
+    const latest = release.tag_name?.replace(/^v/i, "") ?? "";
+    if (!latest) throw new Error("未返回有效版本号");
+    return {
+      latest,
+      releaseUrl: release.html_url ?? RELEASES_PAGE,
+    };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function checkForUpdates(manual: boolean) {
+  let currentVersion = "";
+  let latest = "";
+  let targetUrl = RELEASES_PAGE;
+
+  try {
+    const backendResult = await api.checkUpdate();
+    currentVersion = backendResult.current;
+    latest = backendResult.latest.replace(/^v/i, "");
+    targetUrl = backendResult.release_url || RELEASES_PAGE;
+  } catch (backendErr) {
+    // 后端不可达或旧版后端无此接口时，退回前端直连 GitHub API；若后端已明确返回 502 错误则直接反馈
+    const canFallbackToBrowser =
+      !(backendErr instanceof ApiError) || backendErr.status === 0 || backendErr.status === 404;
+
+    if (!canFallbackToBrowser) {
+      if (manual) {
+        notifyError(`检查更新失败：${backendErr.message}`);
+      }
+      return;
+    }
+
+    currentVersion = await fetchCurrentVersion();
+    try {
+      const direct = await fetchLatestFromBrowser();
+      latest = direct.latest;
+      targetUrl = direct.releaseUrl;
+    } catch (directErr) {
+      if (manual) {
+        const reason =
+          directErr instanceof Error && directErr.name === "AbortError"
+            ? "请求超时，请检查网络或代理设置"
+            : directErr instanceof Error && directErr.message
+              ? directErr.message
+              : "无法访问 GitHub，请检查网络后重试";
+        notifyError(`检查更新失败：${reason}`);
+      }
+      return;
+    }
   }
 
-  const latest = release.tag_name?.replace(/^v/, "") ?? "";
   if (latest && compareVersions(latest, currentVersion) > 0) {
     // 自动检查遵循用户忽略记录；手动检查始终提示新版本
     if (!manual && localStorage.getItem(SKIP_KEY) === latest) return;
-    const targetUrl = release.html_url ?? RELEASES_PAGE;
     showUpdateDialog({
       latest,
       current: currentVersion,

@@ -130,6 +130,13 @@ class VersionResponse(BaseModel):
     version: str
 
 
+class UpdateCheckResponse(BaseModel):
+    current: str
+    latest: str
+    release_url: str
+    source: str
+
+
 class FileEntry(BaseModel):
     name: str
     path: str

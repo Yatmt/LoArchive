@@ -1,5 +1,12 @@
 /** 后端 API 类型定义（与 loarchive/schemas.py 的 Pydantic 模型一一对应）。 */
 
+export interface UpdateCheckResult {
+  current: string;
+  latest: string;
+  release_url: string;
+  source: string;
+}
+
 export interface TaskStatus {
   running: boolean;
   current_task: string | null;

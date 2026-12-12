@@ -7,12 +7,17 @@ import type {
   HistoryCheckResult,
   HistoryQueryResult,
   TaskStatus,
+  UpdateCheckResult,
 } from "./types";
 
 // ---------- 元信息 ----------
 
 export function getVersion(): Promise<{ version: string }> {
   return httpGet("/api/version");
+}
+
+export function checkUpdate(): Promise<UpdateCheckResult> {
+  return httpGet("/api/update/check");
 }
 
 // ---------- 配置 / 设置 ----------

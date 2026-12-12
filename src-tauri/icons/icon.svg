@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="LoArchive Icon">
+  <defs>
+    <!-- Material 3 Expressive #00AEC9 brand gradient -->
+    <linearGradient id="tileBg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14D2E8"/>
+      <stop offset="52%" stop-color="#00A6C2"/>
+      <stop offset="100%" stop-color="#00647A"/>
+    </linearGradient>
+
+    <!-- Soft top-left ambient highlight -->
+    <radialGradient id="tileGlow" cx="28%" cy="20%" r="65%">
+      <stop offset="0%" stop-color="#BDF7FF" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#67E8F9" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#005568" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Back stacked sheet (collections / multi-chapter archive) -->
+    <linearGradient id="backSheet" x1="170" y1="96" x2="396" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E6FCFF" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#99EAF7" stop-opacity="0.24"/>
+    </linearGradient>
+
+    <!-- Foreground hardcover book gradient -->
+    <linearGradient id="bookCover" x1="124" y1="120" x2="372" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#EAF9FC"/>
+    </linearGradient>
+
+    <!-- Bookmark ribbon gradient -->
+    <linearGradient id="ribbonGrad" x1="270" y1="120" x2="336" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00BCD4"/>
+      <stop offset="100%" stop-color="#006D85"/>
+    </linearGradient>
+
+    <!-- SVG 1.1 compatible soft elevation shadow for the foreground book -->
+    <filter id="bookShadow" x="-18%" y="-12%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14" result="blur"/>
+      <feOffset in="blur" dx="0" dy="14" result="offsetBlur"/>
+      <feFlood flood-color="#003E4D" flood-opacity="0.32" result="shadowColor"/>
+      <feComposite in="shadowColor" in2="offsetBlur" operator="in" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- SVG 1.1 compatible subtle shadow for the bookmark ribbon -->
+    <filter id="ribbonShadow" x="-25%" y="-15%" width="150%" height="150%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="blur"/>
+      <feOffset in="blur" dx="0" dy="4" result="offsetBlur"/>
+      <feFlood flood-color="#004C5E" flood-opacity="0.22" result="shadowColor"/>
+      <feComposite in="shadowColor" in2="offsetBlur" operator="in" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- App Icon Squircle Tile -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#tileBg)"/>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#tileGlow)"/>
+  <rect x="25.5" y="25.5" width="461" height="461" rx="110.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="3"/>
+
+  <!-- Stacked Back Archive Sheet -->
+  <rect x="160" y="96" width="234" height="278" rx="34" fill="url(#backSheet)"/>
+
+  <!-- Main Archival Book -->
+  <g filter="url(#bookShadow)">
+    <!-- Outer book body -->
+    <path d="M 156 120 H 344 A 28 28 0 0 1 372 148 V 368 A 28 28 0 0 1 344 396 H 156 A 32 32 0 0 1 124 364 V 152 A 32 32 0 0 1 156 120 Z" fill="url(#bookCover)"/>
+
+    <!-- Recessed bottom page trough (forms bound spine + subtle 'L' silhouette) -->
+    <path d="M 162 342 H 372 V 366 A 18 18 0 0 1 354 384 H 162 A 21 21 0 0 1 162 342 Z" fill="#007D96"/>
+    <!-- Inner stacked page line -->
+    <rect x="164" y="360" width="184" height="6" rx="3" fill="#B2F3FC" opacity="0.88"/>
+
+    <!-- Subtle vertical spine crease -->
+    <line x1="148" y1="142" x2="148" y2="326" stroke="#00A6C2" stroke-opacity="0.18" stroke-width="3" stroke-linecap="round"/>
+
+    <!-- Minimalist text lines on cover -->
+    <rect x="170" y="206" width="78" height="16" rx="8" fill="#00A6C2" opacity="0.90"/>
+    <rect x="170" y="244" width="142" height="16" rx="8" fill="#00A6C2" opacity="0.46"/>
+    <rect x="170" y="282" width="104" height="16" rx="8" fill="#00A6C2" opacity="0.28"/>
+
+    <!-- Bookmark Ribbon + Archive Download Chevron -->
+    <g filter="url(#ribbonShadow)">
+      <path d="M 272 120 H 336 V 230 A 6 6 0 0 1 326.4 234.8 L 304 218 L 281.6 234.8 A 6 6 0 0 1 272 230 Z" fill="url(#ribbonGrad)"/>
+      <path d="M 304 146 V 188 M 289 174 L 304 189 L 319 174" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

@@ -5,7 +5,10 @@ import pytest
 from loarchive.errors import FetchError
 from loarchive.spiders import lofter_egg
 from loarchive.spiders.lofter_egg import (
+    EGG_API_ORIGIN,
+    EGG_WEB_ORIGIN,
     build_egg_headers,
+    build_egg_session,
     download_eggs_for_post,
     parse_post_ids,
     parse_return_gift,
@@ -43,8 +46,8 @@ class FakeSession:
         self.responses = list(responses)
         self.calls = []
 
-    def get(self, url, params=None, timeout=None):
-        self.calls.append((url, params))
+    def get(self, url, params=None, timeout=None, headers=None):
+        self.calls.append((url, params, headers))
         return self.responses.pop(0)
 
 
@@ -85,10 +88,24 @@ def test_build_egg_headers_uses_authorization_header():
     assert headers["Authorization"] == "tok"
 
 
-def test_build_egg_headers_web_login_has_no_mobile_header():
-    headers = build_egg_headers({"login_key": "LOFTER_SESS", "login_auth": "tok"})
+@pytest.mark.parametrize("login_key", ["LOFTER_SESS", "NTES_SESS"])
+def test_build_egg_headers_web_login_uses_browser_headers(login_key):
+    headers = build_egg_headers({"login_key": login_key, "login_auth": "tok"})
     assert "lofter-phone-login-auth" not in headers
     assert "Authorization" not in headers
+    assert "lofproduct" not in headers
+    assert headers["Origin"] == EGG_WEB_ORIGIN
+    assert headers["Referer"] == f"{EGG_WEB_ORIGIN}/"
+    assert "User-Agent" in headers
+
+
+@pytest.mark.parametrize("login_key", ["LOFTER_SESS", "NTES_SESS"])
+def test_build_egg_session_sets_web_cookie_only_when_non_empty(login_key):
+    session = build_egg_session({"login_key": login_key, "login_auth": "cookie_val"})
+    assert session.cookies.get(login_key, domain=".lofter.com") == "cookie_val"
+
+    empty_session = build_egg_session({"login_key": login_key, "login_auth": ""})
+    assert empty_session.cookies.get(login_key, domain=".lofter.com") is None
 
 
 # ---------- 已解锁筛选 ----------
@@ -179,7 +196,7 @@ def test_orchestration_saves_unlocked_egg_content_and_image(patch_session, monke
     download_eggs_for_post(ctx, "https://a.lofter.com/post/1_5", str(text_dir), str(image_dir))
 
     # myReturnGift 被正确调用
-    assert any("myReturnGift" in url and params["id"] == 5 for url, params in session.calls)
+    assert any("myReturnGift" in url and params["id"] == 5 for url, params, _ in session.calls)
     txt_files = list(text_dir.glob("*.txt"))
     assert len(txt_files) == 1
     assert "彩蛋正文" in txt_files[0].read_text(encoding="utf-8")
@@ -237,3 +254,68 @@ def test_fetch_error_raised_on_bad_envelope():
     session = FakeSession([FakeResponse({"code": 401, "ok": False, "msg": "登录失效"})])
     with pytest.raises(FetchError):
         lofter_egg._get_json(session, "/v1.1/trade/gift/post/newSupportInfo", {"postId": 1, "blogId": 2})
+
+
+@pytest.mark.parametrize("login_key", ["LOFTER_SESS", "NTES_SESS"])
+def test_web_login_prefers_www_endpoint_with_referer(patch_session, tmp_path, login_key):
+    post_url = "https://a.lofter.com/post/1_5"
+    session = patch_session(
+        [
+            FakeResponse(_support_info([{"id": 5, "title": "番外"}], gain=[{"id": 5}])),
+            FakeResponse(
+                {
+                    "code": 200,
+                    "ok": True,
+                    "data": {
+                        "plan": {
+                            "title": "番外",
+                            "content": "网页 Cookie 解锁的彩蛋",
+                            "planType": {"name": "彩蛋"},
+                            "images": [],
+                        }
+                    },
+                }
+            ),
+        ]
+    )
+    ctx = FakeCtx({"login_key": login_key, "login_auth": "sess_tok"})
+
+    download_eggs_for_post(ctx, post_url, str(tmp_path / "t"), str(tmp_path / "i"))
+
+    assert session.calls[0][0] == f"{EGG_WEB_ORIGIN}/trade/gift/post/newSupportInfo"
+    assert session.calls[0][2] == {"Referer": post_url}
+    assert session.calls[1][0] == f"{EGG_WEB_ORIGIN}/trade/gift/myReturnGift"
+    assert session.calls[1][2] == {"Referer": post_url}
+    txt_files = list((tmp_path / "t").glob("*.txt"))
+    assert len(txt_files) == 1
+    assert "网页 Cookie 解锁的彩蛋" in txt_files[0].read_text(encoding="utf-8")
+
+
+def test_web_login_falls_back_to_api_endpoint(patch_session, tmp_path):
+    session = patch_session(
+        [
+            FakeResponse({"code": 401, "ok": False, "msg": "请先登录"}),
+            FakeResponse(_support_info([{"id": 3, "title": "自带", "content": "回退成功"}], gain=[{"id": 3}])),
+        ]
+    )
+    ctx = FakeCtx({"login_key": "LOFTER_SESS", "login_auth": "sess_tok"})
+
+    download_eggs_for_post(ctx, "https://a.lofter.com/post/1_3", str(tmp_path / "t"), str(tmp_path / "i"))
+
+    assert session.calls[0][0] == f"{EGG_WEB_ORIGIN}/trade/gift/post/newSupportInfo"
+    assert session.calls[1][0] == f"{EGG_API_ORIGIN}/v1.1/trade/gift/post/newSupportInfo"
+    assert any("已保存彩蛋" in line for line in ctx.logs)
+
+
+def test_web_login_auth_failure_log_includes_cookie_hint(patch_session, tmp_path):
+    patch_session(
+        [
+            FakeResponse({"code": 401, "ok": False, "msg": "请先登录"}),
+            FakeResponse({"code": 401, "ok": False, "msg": "请先登录"}),
+        ]
+    )
+    ctx = FakeCtx({"login_key": "NTES_SESS", "login_auth": "expired"})
+
+    download_eggs_for_post(ctx, "https://a.lofter.com/post/1_2", str(tmp_path / "t"), str(tmp_path / "i"))
+
+    assert any("NTES_SESS" in line for line in ctx.logs)

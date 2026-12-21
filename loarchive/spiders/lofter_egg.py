@@ -1,13 +1,19 @@
 """Lofter 彩蛋（回礼 ReturnGift）内容下载。
 
-机制（依据 Loftify 客户端逆向整理，见 issue #2）：作者在帖子上挂一份隐藏
-内容（回礼），读者送礼解锁后可见。移动端 API（api.lofter.com，请求头鉴权）：
+机制（依据 Loftify 客户端逆向整理，见 issue #2 / #6）：作者在帖子上挂一份隐藏
+内容（回礼），读者送礼解锁后可见。
 
+移动端 API（api.lofter.com，请求头鉴权）：
     GET /v1.1/trade/gift/post/newSupportInfo?postId=&blogId=&scene=note
         → data.returnGifts[]（未解锁时只有预览 digest）、
           data.gainReturnGifts[]（当前账户已解锁的回礼）
     GET /v1.1/trade/gift/myReturnGift?postId=&blogId=&id=<returnGiftId>
         → data.plan.content / data.plan.images（解锁后的正文与图片）
+
+网页端 API（www.lofter.com，Cookie 鉴权，用于 QQ/微信/微博/邮箱登录）：
+    GET /trade/gift/post/newSupportInfo?postId=&blogId=&scene=note
+    GET /trade/gift/myReturnGift?postId=&blogId=&id=<returnGiftId>
+    响应包络与移动端完全一致；失败时自动回退到 api.lofter.com 携带 Cookie 重试。
 
 帖子网页 URL 中的 id 即数字 ID 的十六进制：
     https://<blog>.lofter.com/post/<hex(blogId)>_<hex(postId)>
@@ -27,7 +33,7 @@ import requests
 
 from ..errors import FetchError
 from ..logsetup import get_logger
-from ..utils import sanitize_filename
+from ..utils import get_headers, sanitize_filename
 from .common import DOWNLOAD_TIMEOUT, download_file, guess_image_type, unique_file_path
 
 logger = get_logger("spider.egg")
@@ -36,12 +42,13 @@ POST_URL_PATTERN = re.compile(r"lofter\.com/post/([0-9a-fA-F]+)_([0-9a-fA-F]+)")
 
 # 移动端彩蛋接口的公共头（参照 Loftify：lofproduct 跟随其常量）
 EGG_API_ORIGIN = "https://api.lofter.com"
+EGG_API_PREFIX = "/v1.1/trade/gift"
 EGG_UA = "LOFTER-Android 8.0.12"
 EGG_PRODUCT = "lofter-android-8.0.12"
 
-# 网页登录方式（LOFTER_SESS / NTES_SESS）没有对应的移动端鉴权头，
-# 仅以 cookie 形式携带；能否通过接口鉴权未经验证，失败时建议改用
-# 手机号或 Lofter ID 登录方式。
+# 网页端彩蛋接口（QQ/微信/微博/邮箱登录使用 Cookie 鉴权）
+EGG_WEB_ORIGIN = "https://www.lofter.com"
+EGG_WEB_PREFIX = "/trade/gift"
 WEB_LOGIN_KEYS = {"LOFTER_SESS", "NTES_SESS"}
 
 
@@ -61,10 +68,39 @@ def parse_post_ids(post_url: str) -> tuple[int | None, int | None]:
     return post_id, blog_id
 
 
+def _is_web_login(config: dict) -> bool:
+    """判断是否为网页 Cookie 登录方式（LOFTER_SESS / NTES_SESS）。"""
+    return config.get("login_key", "") in WEB_LOGIN_KEYS
+
+
+def _egg_endpoints(config: dict) -> list[tuple[str, str]]:
+    """返回按优先级排列的 (origin, path_prefix) 列表。
+
+    网页登录优先请求 www.lofter.com/trade/gift，失败时回退到 api.lofter.com/v1.1/trade/gift；
+    移动端登录直接使用 api.lofter.com/v1.1/trade/gift。
+    """
+    if _is_web_login(config):
+        return [
+            (EGG_WEB_ORIGIN, EGG_WEB_PREFIX),
+            (EGG_API_ORIGIN, EGG_API_PREFIX),
+        ]
+    return [(EGG_API_ORIGIN, EGG_API_PREFIX)]
+
+
 def build_egg_headers(config: dict) -> dict:
-    """按登录方式构造移动端 API 鉴权头（TokenType 对照见模块 docstring）。"""
+    """按登录方式构造彩蛋接口请求头。
+
+    网页登录（LOFTER_SESS / NTES_SESS）使用浏览器请求头；
+    手机号 / Lofter ID 登录使用移动端 API 鉴权头。
+    """
     login_key = config.get("login_key", "")
     login_auth = config.get("login_auth", "")
+    if login_key in WEB_LOGIN_KEYS:
+        headers = get_headers()
+        headers["Origin"] = EGG_WEB_ORIGIN
+        headers["Referer"] = f"{EGG_WEB_ORIGIN}/"
+        return headers
+
     headers = {
         "User-Agent": EGG_UA,
         "lofproduct": EGG_PRODUCT,
@@ -82,8 +118,9 @@ def build_egg_session(config: dict) -> requests.Session:
     session.trust_env = False
     session.headers.update(build_egg_headers(config))
     login_key = config.get("login_key", "")
-    if login_key in WEB_LOGIN_KEYS:
-        session.cookies.set(login_key, config.get("login_auth", ""), domain=".lofter.com")
+    login_auth = config.get("login_auth", "")
+    if login_key in WEB_LOGIN_KEYS and login_auth:
+        session.cookies.set(login_key, login_auth, domain=".lofter.com")
     return session
 
 
@@ -91,10 +128,20 @@ def _ms() -> int:
     return int(time.time() * 1000)
 
 
-def _get_json(session: requests.Session, path: str, params: dict) -> dict:
+def _get_json(
+    session: requests.Session,
+    path: str,
+    params: dict,
+    *,
+    origin: str = EGG_API_ORIGIN,
+    headers: dict | None = None,
+) -> dict:
     """GET 彩蛋接口并校验 trade 系响应包络（code==200 && ok==true）。"""
     params = {**params, "_": _ms()}
-    response = session.get(EGG_API_ORIGIN + path, params=params, timeout=DOWNLOAD_TIMEOUT)
+    kwargs: dict = {"params": params, "timeout": DOWNLOAD_TIMEOUT}
+    if headers is not None:
+        kwargs["headers"] = headers
+    response = session.get(origin + path, **kwargs)
     if response.status_code != 200:
         raise FetchError(f"HTTP {response.status_code}")
     try:
@@ -104,6 +151,29 @@ def _get_json(session: requests.Session, path: str, params: dict) -> dict:
     if payload.get("code") != 200 or payload.get("ok") is not True:
         raise FetchError(payload.get("msg") or f"code={payload.get('code')}")
     return payload.get("data") or {}
+
+
+def _get_gift_json(
+    session: requests.Session,
+    sub_path: str,
+    params: dict,
+    config: dict,
+    referer: str = "",
+) -> dict:
+    """按登录方式请求彩蛋接口，网页登录失败时自动回退到移动端域名重试。"""
+    endpoints = _egg_endpoints(config)
+    last_error: Exception | None = None
+    for idx, (origin, prefix) in enumerate(endpoints):
+        req_headers = {"Referer": referer} if origin == EGG_WEB_ORIGIN and referer else None
+        try:
+            return _get_json(session, prefix + sub_path, params, origin=origin, headers=req_headers)
+        except Exception as e:
+            last_error = e
+            if idx + 1 < len(endpoints):
+                logger.debug("彩蛋接口 %s%s 失败（%s），尝试回退端点", origin, prefix + sub_path, e)
+                continue
+    assert last_error is not None
+    raise last_error
 
 
 def parse_unlocked_eggs(data: dict) -> list[dict]:
@@ -159,6 +229,15 @@ def _save_egg(ctx, egg: dict, post_url: str, text_dir: str, image_dir: str) -> N
             ctx.log(f"   ⚠️ 彩蛋图片下载失败: {os.path.basename(image_path)}")
 
 
+def _format_egg_auth_hint(config: dict, err: Exception) -> str:
+    """对登录失效错误补充面向当前登录方式的排查提示。"""
+    msg = str(err)
+    if _is_web_login(config) and any(marker in msg for marker in ("请先登录", "登录失效", "HTTP 401")):
+        login_key = config.get("login_key", "")
+        return f"{msg}（请确认设置中的 {login_key} Cookie 未过期且复制完整）"
+    return msg
+
+
 def download_eggs_for_post(
     ctx,
     post_url: str,
@@ -177,14 +256,16 @@ def download_eggs_for_post(
 
     try:
         active_session = session if session is not None else build_egg_session(ctx.config)
-        data = _get_json(
+        data = _get_gift_json(
             active_session,
-            "/v1.1/trade/gift/post/newSupportInfo",
+            "/post/newSupportInfo",
             {"postId": post_id, "blogId": blog_id, "vipFans": 0, "openFansVipPlan": 0, "scene": "note"},
+            ctx.config,
+            referer=post_url,
         )
     except Exception as e:
         logger.warning("彩蛋信息获取失败 %s: %s", post_url, e)
-        ctx.log(f"   ⚠️ 彩蛋信息获取失败: {e}")
+        ctx.log(f"   ⚠️ 彩蛋信息获取失败: {_format_egg_auth_hint(ctx.config, e)}")
         return
 
     unlocked = parse_unlocked_eggs(data)
@@ -199,10 +280,12 @@ def download_eggs_for_post(
             if gift.get("content"):
                 plan = gift
             else:
-                data_plan = _get_json(
+                data_plan = _get_gift_json(
                     active_session,
-                    "/v1.1/trade/gift/myReturnGift",
+                    "/myReturnGift",
                     {"postId": post_id, "blogId": blog_id, "id": gift["id"]},
+                    ctx.config,
+                    referer=post_url,
                 )
                 plan = data_plan.get("plan") or {}
             egg = parse_return_gift(plan)
@@ -213,7 +296,7 @@ def download_eggs_for_post(
             saved_count += 1
         except Exception as e:
             logger.warning("彩蛋 %s 保存失败: %s", gift.get("id"), e)
-            ctx.log(f"   ⚠️ 彩蛋保存失败: {e}")
+            ctx.log(f"   ⚠️ 彩蛋保存失败: {_format_egg_auth_hint(ctx.config, e)}")
 
     if locked_count:
         ctx.log(f"   🔒 有 {locked_count} 个彩蛋未解锁，已跳过（需先在 Lofter 中解锁再重新下载）")

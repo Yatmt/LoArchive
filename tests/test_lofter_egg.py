@@ -10,6 +10,7 @@ from loarchive.spiders.lofter_egg import (
     build_egg_headers,
     build_egg_session,
     download_eggs_for_post,
+    has_vip_unlock_hint,
     parse_post_ids,
     parse_return_gift,
     parse_unlocked_eggs,
@@ -319,3 +320,84 @@ def test_web_login_auth_failure_log_includes_cookie_hint(patch_session, tmp_path
     download_eggs_for_post(ctx, "https://a.lofter.com/post/1_2", str(tmp_path / "t"), str(tmp_path / "i"))
 
     assert any("NTES_SESS" in line for line in ctx.logs)
+
+
+# ---------- 包月会员（VIP）自动解锁彩蛋 ----------
+
+
+def test_has_vip_unlock_hint_checks_expected_fields():
+    assert has_vip_unlock_hint({}) is False
+    assert has_vip_unlock_hint({"fansPrivateUnlock": 0, "fansVip": {}, "memberShip": None}) is False
+    assert has_vip_unlock_hint({"fansPrivateUnlock": 1}) is True
+    assert has_vip_unlock_hint({"fansVip": {"status": 1}}) is True
+    assert has_vip_unlock_hint({"memberShip": {"level": 2}}) is True
+
+
+def test_orchestration_requests_vip_flags_and_saves_vip_unlocked_egg(patch_session, tmp_path):
+    session = patch_session(
+        [
+            FakeResponse(
+                {
+                    "code": 200,
+                    "ok": True,
+                    "data": {
+                        "returnGifts": [{"id": 88, "title": "会员彩蛋"}],
+                        "gainReturnGifts": [],
+                        "fansVip": {"open": True},
+                    },
+                }
+            ),
+            FakeResponse(
+                {
+                    "code": 200,
+                    "ok": True,
+                    "data": {
+                        "plan": {
+                            "title": "会员彩蛋",
+                            "content": "通过包月会员解锁的彩蛋正文",
+                            "planType": {"name": "彩蛋"},
+                            "images": [],
+                        }
+                    },
+                }
+            ),
+        ]
+    )
+    ctx = FakeCtx({"login_key": "LOFTER_SESS", "login_auth": "sess_tok"})
+
+    download_eggs_for_post(ctx, "https://a.lofter.com/post/1_88", str(tmp_path / "t"), str(tmp_path / "i"))
+
+    assert session.calls[0][1]["vipFans"] == 1
+    assert session.calls[0][1]["openFansVipPlan"] == 1
+    assert session.calls[1][0].endswith("/myReturnGift")
+    assert session.calls[1][1]["id"] == 88
+    txt_files = list((tmp_path / "t").glob("*.txt"))
+    assert len(txt_files) == 1
+    assert "通过包月会员解锁的彩蛋正文" in txt_files[0].read_text(encoding="utf-8")
+    assert not any("未解锁" in line for line in ctx.logs)
+
+
+def test_orchestration_vip_probe_failure_is_counted_as_locked_without_error_log(patch_session, tmp_path):
+    patch_session(
+        [
+            FakeResponse(
+                {
+                    "code": 200,
+                    "ok": True,
+                    "data": {
+                        "returnGifts": [{"id": 99, "title": "未订阅会员彩蛋"}],
+                        "gainReturnGifts": [],
+                        "fansPrivateUnlock": 1,
+                    },
+                }
+            ),
+            FakeResponse({"code": 403, "ok": False, "msg": "未解锁"}),
+        ]
+    )
+    ctx = FakeCtx({"login_key": "LOFTER-PHONE-LOGIN-AUTH", "login_auth": "tok"})
+
+    download_eggs_for_post(ctx, "https://a.lofter.com/post/1_99", str(tmp_path / "t"), str(tmp_path / "i"))
+
+    assert any("未解锁" in line for line in ctx.logs)
+    assert not any("彩蛋保存失败" in line for line in ctx.logs)
+    assert not (tmp_path / "t").exists()

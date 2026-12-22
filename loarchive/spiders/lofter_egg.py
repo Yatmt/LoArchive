@@ -176,6 +176,16 @@ def _get_gift_json(
     raise last_error
 
 
+def has_vip_unlock_hint(data: dict) -> bool:
+    """判断 newSupportInfo 是否包含包月会员/粉丝团解锁相关信息（纯函数）。
+
+    包月会员自动解锁的彩蛋可能不会出现在 gainReturnGifts 中，
+    当响应携带 fansPrivateUnlock / fansVip / memberShip 时需进一步请求
+    myReturnGift，以服务端鉴权结果为准。
+    """
+    return bool(data.get("fansPrivateUnlock") or data.get("fansVip") or data.get("memberShip"))
+
+
 def parse_unlocked_eggs(data: dict) -> list[dict]:
     """从 newSupportInfo 的 data 中筛出当前账户已解锁的彩蛋（纯函数）。
 
@@ -259,7 +269,7 @@ def download_eggs_for_post(
         data = _get_gift_json(
             active_session,
             "/post/newSupportInfo",
-            {"postId": post_id, "blogId": blog_id, "vipFans": 0, "openFansVipPlan": 0, "scene": "note"},
+            {"postId": post_id, "blogId": blog_id, "vipFans": 1, "openFansVipPlan": 1, "scene": "note"},
             ctx.config,
             referer=post_url,
         )
@@ -273,7 +283,13 @@ def download_eggs_for_post(
     if not all_gifts:
         return  # 该帖没有彩蛋
 
-    locked_count = len(all_gifts) - len(unlocked)
+    unlocked_ids = {gift.get("id") for gift in unlocked if gift.get("id") is not None}
+    candidates = [
+        gift for gift in all_gifts if gift.get("id") is not None and gift.get("id") not in unlocked_ids
+    ]
+    should_probe_vip = bool(candidates) and has_vip_unlock_hint(data)
+
+    locked_count = len(all_gifts) - len(unlocked) - (len(candidates) if should_probe_vip else 0)
     saved_count = 0
     for gift in unlocked:
         try:
@@ -297,6 +313,27 @@ def download_eggs_for_post(
         except Exception as e:
             logger.warning("彩蛋 %s 保存失败: %s", gift.get("id"), e)
             ctx.log(f"   ⚠️ 彩蛋保存失败: {_format_egg_auth_hint(ctx.config, e)}")
+
+    if should_probe_vip:
+        for gift in candidates:
+            try:
+                data_plan = _get_gift_json(
+                    active_session,
+                    "/myReturnGift",
+                    {"postId": post_id, "blogId": blog_id, "id": gift["id"]},
+                    ctx.config,
+                    referer=post_url,
+                )
+                plan = data_plan.get("plan") or {}
+                egg = parse_return_gift(plan)
+                if not egg["content"] and not egg["images"]:
+                    locked_count += 1
+                    continue
+                _save_egg(ctx, egg, post_url, text_dir, image_dir)
+                saved_count += 1
+            except Exception as e:
+                logger.debug("包月会员彩蛋 %s 试探未解锁: %s", gift.get("id"), e)
+                locked_count += 1
 
     if locked_count:
         ctx.log(f"   🔒 有 {locked_count} 个彩蛋未解锁，已跳过（需先在 Lofter 中解锁再重新下载）")

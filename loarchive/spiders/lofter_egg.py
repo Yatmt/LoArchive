@@ -284,9 +284,7 @@ def download_eggs_for_post(
         return  # 该帖没有彩蛋
 
     unlocked_ids = {gift.get("id") for gift in unlocked if gift.get("id") is not None}
-    candidates = [
-        gift for gift in all_gifts if gift.get("id") is not None and gift.get("id") not in unlocked_ids
-    ]
+    candidates = [gift for gift in all_gifts if gift.get("id") is not None and gift.get("id") not in unlocked_ids]
     should_probe_vip = bool(candidates) and has_vip_unlock_hint(data)
 
     locked_count = len(all_gifts) - len(unlocked) - (len(candidates) if should_probe_vip else 0)
